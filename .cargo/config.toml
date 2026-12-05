@@ -1,0 +1,3 @@
+[env]
+# SDL2's bundled CMakeLists asks for an old CMake; CMake 4 needs this to accept it.
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

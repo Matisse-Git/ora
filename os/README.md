@@ -1,0 +1,82 @@
+# ora for the Retroid Pocket 5
+
+This folder is a Buildroot external tree. It builds a microSD card image that boots the RP5
+straight into ora. Android stays on the internal storage, untouched.
+
+GitHub Actions builds the image ("RP5 image" workflow) on every push to `os/`, or by hand from
+the Actions tab. Each run attaches `ora-rp5` (the file `ora-rp5.img.xz`).
+
+```powershell
+gh run download --repo Matisse-Git/ora --name ora-rp5
+```
+
+## What's on the card
+
+| Partition | What it holds |
+|---|---|
+| `ORA-BOOT` (FAT32, 256 MB) | Boot entries, the kernel, the RP5 devicetrees and `logs/` |
+| `ora-system` (squashfs, read-only) | Everything else: BusyBox, Mesa, SDL2, ora |
+| `ORA` (exFAT, the rest of the card) | `games/`, `saves/`, `bios/`. Made on first boot |
+
+A PC can read `ORA-BOOT` and `ORA`.
+
+## How it boots
+
+1. OpenABL, the bootloader in the RP5's `abl` partition, reads `loader/entries/*.conf` on the
+   card's FAT partition (Boot Loader Specification entries).
+2. It starts the kernel (Linux 7.2 with ROCKNIX's SM8250 patches) through its EFI stub, with the
+   devicetree of the *Device model* picked in OpenABL's menu.
+3. The kernel mounts the squashfs root by its fixed PARTUUID. There's no initramfs.
+4. BusyBox init mounts things, starts eudev, makes or mounts the ORA partition, and starts the
+   DSPs. Then it runs `ora-session` on tty1, which runs `ora --device` and restarts it if it
+   stops.
+
+## Putting it on the handheld
+
+You need OpenABL in the RP5's `abl` partition. ROCKNIX's install flashes it, or see
+[OpenABL](https://github.com/OpenHandheldCollective/OpenABL). Back up the stock `abl` first.
+Flashing a bootloader is the one step that can leave the handheld unable to start, so do it
+yourself, following OpenABL's own steps.
+
+1. Write `ora-rp5.img.xz` to a microSD card with Raspberry Pi Imager, balenaEtcher or Rufus.
+   This erases the card.
+2. Put the card in the RP5 and hold **Volume Down** while turning it on, to open OpenABL's menu.
+3. Set **Device model** to *Retroid Pocket 5*. If the screen stays black, try *Retroid Pocket 5
+   Visionox*: there are two panels.
+4. Set **Boot mode** to *Linux* and **Boot source** to *Auto* or *SD card*, then choose
+   **Start**.
+
+The first boot takes a few extra seconds to make the ORA partition.
+
+## When something is wrong
+
+- **Logs:** put the card in a PC and open `ORA-BOOT`. In the `logs` folder:
+  - `dmesg.txt`: the kernel's log, about 20 s after boot.
+  - `ora.txt`: what ora printed.
+  - `first-boot.txt`: making the ORA partition.
+- **The boot log on screen:** in OpenABL's menu, *Boot entries* lists *ora (boot log on
+  screen)*, which shows the kernel's messages while it starts.
+- **The picture is upside down or sideways:** add `ora.rotate=90` (or `0`, `180`, `270`) to the
+  end of the `options` line in `loader/entries/1-ora.conf` on `ORA-BOOT`.
+
+## Not yet
+
+Wi-Fi, Bluetooth, sound, sleep and suspend, the clock's time zone, and games (libretro comes
+next). The firmware for Wi-Fi, Bluetooth and the DSPs is already on the card.
+
+## Where things are
+
+| Path | What it holds |
+|---|---|
+| `configs/ora_rp5_defconfig` | The Buildroot configuration |
+| `board/rp5/linux/` | ROCKNIX's SM8250 kernel config and patches, and ora's config fragment |
+| `board/rp5/dts/` | The RP5 devicetrees, from ROCKNIX |
+| `board/rp5/boot/` | The boot entries |
+| `board/rp5/rootfs-overlay/` | `inittab`, the init scripts and `ora-session` |
+| `board/rp5/post-build.sh` | Picks the firmware out of linux-firmware |
+| `board/rp5/post-image.sh`, `genimage.cfg` | The boot partition and the card image |
+| `package/ora/` | Builds ora from this repository |
+
+The kernel pieces come from [ROCKNIX](https://github.com/ROCKNIX/distribution) at commit
+`c0ab3dc` (GPL-2.0). The `1-`, `2-` and `3-` prefixes on the patches keep ROCKNIX's order:
+mainline, then 7.2, then SM8250.

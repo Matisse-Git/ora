@@ -6,8 +6,9 @@ own interface (no Android, no desktop), in the spirit of a console's system soft
 
 - **Interface:** Rust and SDL2, drawn from the v4 "Glass" design. It runs on Windows for
   development and on the handheld through KMS/DRM.
-- **System (next):** a Buildroot image with a mainline kernel, the RP5 device tree, BusyBox
-  init, and ora started full screen. It is built in the cloud by GitHub Actions.
+- **System:** a Buildroot image with Linux 7.2, ROCKNIX's RP5 patches and devicetree, BusyBox
+  init, and ora started full screen. GitHub Actions builds it; see [os/README.md](os/README.md)
+  for putting it on the handheld.
 - **Games (after that):** libretro cores hosted inside ora.
 
 ## Run it on Windows
@@ -44,6 +45,8 @@ These keys are for development only:
 Pass `--empty` to start with no games, to see the empty library.
 
 `ORA_FPS=1` prints frame times each second.
+`ORA_ROTATE=270` draws the picture turned, the way the handheld's sideways panel gets it.
+On the handheld, `ora --device` runs full screen on KMS/DRM.
 
 ### Screenshots without touching the keys
 
@@ -107,7 +110,8 @@ The library is made up: 422 generated games across seven consoles, with art pain
 - **Interface:** the light theme, the dim and sleep timers, button maps and the button test,
   and the pages behind Settings links. Hide, delete, change disc and change core only show a
   toast.
-- **Device:** the Buildroot image, kernel patches and device tree, and the cloud build.
+- **Device:** not yet tried on a real RP5. Wi-Fi, sound, sleep and the time zone aren't set
+  up yet.
 - **Games:** the game is a stand-in picture; real games come with libretro.
 
 ## Art
@@ -129,4 +133,5 @@ The library is made up: 422 generated games across seven consoles, with art pain
 | `src/anim.rs` | Springs and fades |
 | `src/input.rs` | Buttons from a keyboard or controller, and D-pad repeat |
 | `src/model.rs` | The library |
+| `os/` | The Buildroot tree for the RP5 image ([os/README.md](os/README.md)) |
 | `src/ui/` | The screens: `splash`, `home`, `library`, `detail`, `settings`, `keys` (the Wi-Fi keyboard), `play` (the game and Quick menu), `overlay` (sheets and the low battery alert) and `cards` (the settings cards they share) |

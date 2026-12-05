@@ -14,19 +14,22 @@ concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: true
 
-# Outside the checkout (runner.workspace is its parent folder), so the ora package's copy of
-# the repository doesn't take the build output with it.
 env:
   BUILDROOT_VERSION: "2026.11"
-  BR2_DL_DIR: ${{ runner.workspace }}/dl
-  BR2_CCACHE_DIR: ${{ runner.workspace }}/ccache
-  OUT: ${{ runner.workspace }}/output
 
 jobs:
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
+      # Outside the checkout (RUNNER_WORKSPACE is its parent folder), so the ora package's
+      # copy of the repository doesn't take the build output with it.
+      - name: Set paths
+        run: |
+          echo "BR2_DL_DIR=$RUNNER_WORKSPACE/dl" >> "$GITHUB_ENV"
+          echo "BR2_CCACHE_DIR=$RUNNER_WORKSPACE/ccache" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_WORKSPACE/output" >> "$GITHUB_ENV"
+
       - name: Make room on the runner
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL

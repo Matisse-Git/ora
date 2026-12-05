@@ -14,11 +14,13 @@ concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: true
 
+# Outside the checkout (runner.workspace is its parent folder), so the ora package's copy of
+# the repository doesn't take the build output with it.
 env:
   BUILDROOT_VERSION: "2026.11"
-  BR2_DL_DIR: ${{ github.workspace }}/../dl
-  BR2_CCACHE_DIR: ${{ github.workspace }}/../ccache
-  OUT: ${{ github.workspace }}/../output
+  BR2_DL_DIR: ${{ runner.workspace }}/dl
+  BR2_CCACHE_DIR: ${{ runner.workspace }}/ccache
+  OUT: ${{ runner.workspace }}/output
 
 jobs:
   image:
@@ -53,10 +55,10 @@ jobs:
           restore-keys: ccache-${{ env.BUILDROOT_VERSION }}-
 
       - name: Get Buildroot ${{ env.BUILDROOT_VERSION }}
-        run: git clone --depth 1 --branch "$BUILDROOT_VERSION" https://gitlab.com/buildroot.org/buildroot.git ../buildroot
+        run: git clone --depth 1 --branch "$BUILDROOT_VERSION" https://gitlab.com/buildroot.org/buildroot.git "$RUNNER_WORKSPACE/buildroot"
 
       - name: Configure
-        run: make -C ../buildroot O="$OUT" BR2_EXTERNAL="$GITHUB_WORKSPACE/os" ora_rp5_defconfig
+        run: make -C "$RUNNER_WORKSPACE/buildroot" O="$OUT" BR2_EXTERNAL="$GITHUB_WORKSPACE/os" ora_rp5_defconfig
 
       - name: Build
         run: make -C "$OUT" 2>&1 | tee "$OUT/build.log" | grep --line-buffered -E '^>>>|rror' ; exit ${PIPESTATUS[0]}
@@ -69,5 +71,6 @@ jobs:
         with:
           name: ora-rp5
           path: ${{ env.OUT }}/images/ora-rp5.img.xz
+          if-no-files-found: error
           compression-level: 0
           retention-days: 30

@@ -1,0 +1,9 @@
+config BR2_PACKAGE_ORA
+	bool "ora"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	select BR2_PACKAGE_SDL2
+	select BR2_PACKAGE_SDL2_KMSDRM
+	select BR2_PACKAGE_SDL2_OPENGLES
+	help
+	  ora, the console interface, built from this repository.

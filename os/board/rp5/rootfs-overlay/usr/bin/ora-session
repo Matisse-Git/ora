@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs ora full screen, and starts it again if it stops. init starts this on tty1.
+# Logs go to the boot partition, readable on a PC: logs/ora.txt, logs/dmesg.txt.
+
+LOGS=/boot/logs
+[ -d "$LOGS" ] || LOGS=/tmp
+export HOME=/root
+export SDL_VIDEODRIVER=kmsdrm
+
+: > "$LOGS/ora.txt"
+# The kernel log, once boot has settled.
+(sleep 20; dmesg > "$LOGS/dmesg.txt"; sync) &
+
+# With the "boot log" entry, keep the boot messages up for a few seconds.
+grep -q 'ora.debug' /proc/cmdline && sleep 5
+
+while true; do
+	echo "--- $(cat /proc/uptime | cut -d' ' -f1) s: starting ora" >> "$LOGS/ora.txt"
+	/usr/lib/ora/ora --device >> "$LOGS/ora.txt" 2>&1
+	echo "--- ora stopped ($?)" >> "$LOGS/ora.txt"
+	sync
+	sleep 1
+done

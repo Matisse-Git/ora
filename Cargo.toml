@@ -7,10 +7,17 @@ license = "MIT"
 publish = false
 
 [dependencies]
-sdl2 = { version = "0.37", features = ["bundled", "static-link", "unsafe_textures"] }
 ab_glyph = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# Windows builds SDL2 from source into the executable. On the handheld, ora uses the
+# system's SDL2, which Buildroot builds with KMS/DRM and OpenGL ES.
+[target.'cfg(windows)'.dependencies]
+sdl2 = { version = "0.37", features = ["bundled", "static-link", "unsafe_textures"] }
+
+[target.'cfg(not(windows))'.dependencies]
+sdl2 = { version = "0.37", features = ["unsafe_textures"] }
 
 [profile.dev]
 opt-level = 2

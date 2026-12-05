@@ -1,0 +1,6 @@
+# Scripts and configs that run on Linux keep LF line endings.
+os/** text eol=lf
+*.sh text eol=lf
+.github/** text eol=lf
+# Kernel patches must stay byte-for-byte.
+*.patch -text

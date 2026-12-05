@@ -441,6 +441,7 @@ impl App {
     }
 
     pub fn draw(&mut self, present: bool) {
+        self.g.begin();
         self.g
             .canvas
             .set_draw_color(sdl2::pixels::Color::RGB(0, 0, 0));
@@ -488,9 +489,7 @@ impl App {
         }
         self.t.end_frame();
         self.a.end_frame();
-        if present {
-            self.g.canvas.present();
-        }
+        self.g.finish(present);
     }
 
     /// How much of the backdrop shows: the splash blooms it, and a game hides it.

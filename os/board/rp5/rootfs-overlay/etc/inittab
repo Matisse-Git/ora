@@ -1,0 +1,13 @@
+# ora's init: mount, start the services in /etc/init.d, then run ora on tty1.
+# Nothing logs in and no console is shown.
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm
+::sysinit:/bin/mount -a
+::sysinit:/bin/hostname -F /etc/hostname
+::sysinit:/etc/init.d/rcS
+
+tty1::respawn:/usr/bin/ora-session
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/rcK
+::shutdown:/bin/umount -a -r

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Mounts the boot partition at /boot (for logs) and the ORA partition at /ora
+# (games, saves, BIOS files). On first boot ORA doesn't exist yet: it is made
+# here to fill the rest of the card, as exFAT so a PC can read it.
+
+case "$1" in
+start) ;;
+stop) umount /ora /boot 2>/dev/null; exit 0 ;;
+*) exit 0 ;;
+esac
+
+BOOT=$(findfs LABEL=ORA-BOOT 2>/dev/null) || { echo "storage: no ORA-BOOT partition"; exit 0; }
+case "$BOOT" in
+*[0-9]p[0-9]*) DISK=${BOOT%p*}; P3=${DISK}p3 ;;  # /dev/mmcblk0p1
+*) DISK=${BOOT%%[0-9]*}; P3=${DISK}3 ;;          # /dev/sda1
+esac
+
+mkdir -p /boot /ora
+mount -t vfat -o rw,noatime,flush,fmask=0022,dmask=0022 "$BOOT" /boot
+mkdir -p /boot/logs
+
+if ! findfs LABEL=ORA >/dev/null 2>&1; then
+	echo "storage: making the ORA partition on $DISK"
+	{
+		# Move the backup GPT to the real end of the card, then add partition 3.
+		sgdisk -e "$DISK"
+		sgdisk -n 3:0:0 -t 3:0700 -c 3:ORA "$DISK"
+		partx -a -n 3 "$DISK" || partx -u "$DISK"
+		for i in 1 2 3 4 5 6 7 8 9 10; do [ -b "$P3" ] && break; sleep 0.2; done
+		mkfs.exfat -L ORA "$P3"
+	} > /boot/logs/first-boot.txt 2>&1
+fi
+
+ORA=$(findfs LABEL=ORA 2>/dev/null) &&
+	mount -t exfat -o rw,noatime,iocharset=utf8,umask=0 "$ORA" /ora &&
+	mkdir -p /ora/games /ora/saves /ora/bios
+exit 0

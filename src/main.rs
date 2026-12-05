@@ -1,7 +1,7 @@
 //! ora: the console interface for the Retroid Pocket 5.
 //!
 //! On Windows it runs in a window scaled from 1920×1080 (F11 for fullscreen).
-//! On the handheld it runs full screen on KMS/DRM.
+//! On the handheld, `--device` runs it full screen on KMS/DRM, turned to suit the panel.
 //!
 //! Debug keys: F3 battery saver, F4 a 5% battery, F11 fullscreen. `--empty` starts with an
 //! empty library.
@@ -41,7 +41,8 @@ fn assets_root() -> PathBuf {
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let full = args.iter().any(|a| a == "--fullscreen");
+    let device = args.iter().any(|a| a == "--device");
+    let full = device || args.iter().any(|a| a == "--fullscreen");
     let native = args.iter().any(|a| a == "--1x");
     let arg = |name: &str| {
         args.iter()
@@ -62,7 +63,23 @@ fn main() -> Result<(), String> {
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
     let gc = sdl.game_controller()?;
-    let (w, h) = if native { (1920, 1080) } else { (960, 540) };
+    let (w, h) = if device {
+        // The panel's own size: the RP5's is 1080×1920, mounted sideways.
+        video
+            .desktop_display_mode(0)
+            .map(|m| (m.w as u32, m.h as u32))
+            .unwrap_or((1920, 1080))
+    } else if native {
+        (1920, 1080)
+    } else {
+        (960, 540)
+    };
+    // ORA_ROTATE also works in a window, to check the turned output on a PC.
+    let rotate = if device || std::env::var("ORA_ROTATE").is_ok() {
+        rotation(w, h)
+    } else {
+        0
+    };
     let mut wb = video.window("ora", w, h);
     wb.position_centered().resizable().allow_highdpi();
     if full {
@@ -75,12 +92,14 @@ fn main() -> Result<(), String> {
         .present_vsync()
         .build()
         .map_err(|e| e.to_string())?;
-    canvas
-        .set_logical_size(1920, 1080)
-        .map_err(|e| e.to_string())?;
+    if rotate == 0 {
+        canvas
+            .set_logical_size(1920, 1080)
+            .map_err(|e| e.to_string())?;
+    }
     sdl.mouse().show_cursor(false);
 
-    let g = gfx::Gfx::new(canvas);
+    let g = gfx::Gfx::new(canvas, rotate);
     let assets = assets::Assets::new(assets_root());
     let mut app = ui::App::new(g, assets, empty);
     let mut input = input::Input::new(gc);
@@ -225,7 +244,28 @@ fn main() -> Result<(), String> {
             }
         }
     }
+    if device && app.quit {
+        // Turn off, from the Power sheet. ora-session would only start ora again.
+        let _ = std::process::Command::new("/sbin/poweroff").status();
+    }
     Ok(())
+}
+
+/// Degrees to turn the 1920×1080 frame clockwise. `ora.rotate=` on the kernel command line or
+/// `ORA_ROTATE` decides; otherwise a portrait panel is turned 270°, which suits a panel whose
+/// left side faces up (the RP5's devicetree says `rotation = <270>`).
+fn rotation(w: u32, h: u32) -> u32 {
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    let given = cmdline
+        .split_whitespace()
+        .find_map(|a| a.strip_prefix("ora.rotate="))
+        .map(str::to_string)
+        .or_else(|| std::env::var("ORA_ROTATE").ok());
+    match given.and_then(|v| v.trim().parse::<u32>().ok()) {
+        Some(r) if r % 90 == 0 => r % 360,
+        _ if h > w => 270,
+        _ => 0,
+    }
 }
 
 enum Step {

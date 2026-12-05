@@ -91,13 +91,33 @@ pub struct Gfx {
     verts: Vec<sys::SDL_Vertex>,
     idx: Vec<i32>,
     path: Vec<(f32, f32)>,
+    /// On a panel mounted sideways, frames are drawn here at 1920×1080 and turned onto the
+    /// screen by `rotate` degrees clockwise when presented.
+    frame: Option<Texture>,
+    rotate: f64,
 }
 
 impl Gfx {
-    pub fn new(mut canvas: Canvas<Window>) -> Gfx {
+    /// `rotate` is 0, 90, 180 or 270 degrees clockwise. Anything but 0 draws through a
+    /// 1920×1080 texture; 0 relies on the canvas's logical size instead.
+    pub fn new(mut canvas: Canvas<Window>, rotate: u32) -> Gfx {
         // Untextured geometry uses the draw blend mode, which defaults to none.
         canvas.set_blend_mode(BlendMode::Blend);
         let tc = canvas.texture_creator();
+        let frame = if rotate % 360 != 0 {
+            match tc.create_texture_target(PixelFormatEnum::ARGB8888, W as u32, H as u32) {
+                Ok(mut t) => {
+                    t.set_blend_mode(BlendMode::None);
+                    Some(t)
+                }
+                Err(e) => {
+                    eprintln!("ora: no render target, drawing unrotated: {e}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let mut g = Gfx {
             canvas,
             tc,
@@ -108,14 +128,62 @@ impl Gfx {
             verts: Vec::new(),
             idx: Vec::new(),
             path: Vec::new(),
+            frame,
+            rotate: (rotate % 360) as f64,
         };
         g.update_scale();
         g
     }
 
     pub fn update_scale(&mut self) {
+        if self.frame.is_some() {
+            // The frame texture is exactly 1920×1080.
+            self.scale = 1.0;
+            return;
+        }
         let (w, h) = self.canvas.output_size().unwrap_or((1920, 1080));
         self.scale = (w as f32 / W).min(h as f32 / H).max(0.1);
+    }
+
+    /// Starts a frame: drawing goes to the frame texture when the screen is rotated.
+    pub fn begin(&mut self) {
+        if let Some(t) = &self.frame {
+            // SAFETY: the texture was made by this canvas's renderer as a render target.
+            unsafe {
+                sys::SDL_SetRenderTarget(self.canvas.raw(), t.raw());
+            }
+        }
+    }
+
+    /// Ends a frame: turns the frame texture onto the screen if there is one. With `show`,
+    /// it is also presented.
+    pub fn finish(&mut self, show: bool) {
+        if let Some(t) = &self.frame {
+            // SAFETY: as in `begin`; null restores the window as the target.
+            unsafe {
+                sys::SDL_SetRenderTarget(self.canvas.raw(), std::ptr::null_mut());
+            }
+            let (ow, oh) = self.canvas.output_size().unwrap_or((1080, 1920));
+            let quarter = self.rotate == 90.0 || self.rotate == 270.0;
+            // The size the turned frame occupies on screen, fitted inside it.
+            let (fw, fh) = if quarter { (H, W) } else { (W, H) };
+            let k = (ow as f32 / fw).min(oh as f32 / fh);
+            let (w, h) = (W * k, H * k);
+            let dst = sdl2::rect::Rect::new(
+                ((ow as f32 - w) / 2.0).round() as i32,
+                ((oh as f32 - h) / 2.0).round() as i32,
+                w.round() as u32,
+                h.round() as u32,
+            );
+            self.canvas.set_draw_color(sdl2::pixels::Color::RGB(0, 0, 0));
+            self.canvas.clear();
+            let _ = self
+                .canvas
+                .copy_ex(t, None, Some(dst), self.rotate, None, false, false);
+        }
+        if show {
+            self.canvas.present();
+        }
     }
 
     /// Half a physical pixel, in logical units.

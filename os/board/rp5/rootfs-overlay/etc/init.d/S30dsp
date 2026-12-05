@@ -1,0 +1,11 @@
+#!/bin/sh
+# Starts the audio, compute and sensor DSPs. Their drivers are built into the
+# kernel and try to load firmware before the root file system is mounted, so
+# they are started again here, now that /lib/firmware is there.
+
+[ "$1" = start ] || exit 0
+for r in /sys/class/remoteproc/remoteproc*; do
+	[ -e "$r/state" ] || continue
+	[ "$(cat "$r/state")" = offline ] && echo start > "$r/state" 2>/dev/null
+done
+exit 0

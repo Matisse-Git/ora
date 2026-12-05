@@ -1,0 +1,73 @@
+# Builds ora's microSD card image for the Retroid Pocket 5 with Buildroot.
+# The image is attached to the run as "ora-rp5" (ora-rp5.img.xz).
+name: RP5 image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "os/**"
+      - ".github/workflows/image.yml"
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILDROOT_VERSION: "2026.11"
+  BR2_DL_DIR: ${{ github.workspace }}/../dl
+  BR2_CCACHE_DIR: ${{ github.workspace }}/../ccache
+  OUT: ${{ github.workspace }}/../output
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install Buildroot's host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc cpio file rsync unzip wget python3 xz-utils
+
+      - uses: actions/checkout@v4
+
+      - name: Restore downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BR2_DL_DIR }}
+          key: dl-${{ env.BUILDROOT_VERSION }}-${{ hashFiles('os/configs/*', 'Cargo.lock') }}
+          restore-keys: dl-${{ env.BUILDROOT_VERSION }}-
+
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BR2_CCACHE_DIR }}
+          key: ccache-${{ env.BUILDROOT_VERSION }}-${{ github.sha }}
+          restore-keys: ccache-${{ env.BUILDROOT_VERSION }}-
+
+      - name: Get Buildroot ${{ env.BUILDROOT_VERSION }}
+        run: git clone --depth 1 --branch "$BUILDROOT_VERSION" https://gitlab.com/buildroot.org/buildroot.git ../buildroot
+
+      - name: Configure
+        run: make -C ../buildroot O="$OUT" BR2_EXTERNAL="$GITHUB_WORKSPACE/os" ora_rp5_defconfig
+
+      - name: Build
+        run: make -C "$OUT" 2>&1 | tee "$OUT/build.log" | grep --line-buffered -E '^>>>|rror' ; exit ${PIPESTATUS[0]}
+
+      - name: Show the end of the build log
+        if: failure()
+        run: tail -n 150 "$OUT/build.log"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ora-rp5
+          path: ${{ env.OUT }}/images/ora-rp5.img.xz
+          compression-level: 0
+          retention-days: 30

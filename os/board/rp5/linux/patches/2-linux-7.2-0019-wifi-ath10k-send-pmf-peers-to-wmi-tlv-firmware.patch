@@ -16,9 +16,11 @@ firmware, and keep the feature check for the other WMI branches.
  drivers/net/wireless/ath/ath10k/mac.c | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index 8e60469..ab23db5 100644
 --- a/drivers/net/wireless/ath/ath10k/mac.c
 +++ b/drivers/net/wireless/ath/ath10k/mac.c
-@@ -2253,9 +2253,11 @@
+@@ -2253,9 +2253,11 @@ static void ath10k_peer_assoc_h_crypto(struct ath10k *ar,
  		arg->peer_flags |= ar->wmi.peer_flags->need_gtk_2_way;
  	}
  

@@ -10,7 +10,7 @@ Subject: [PATCH] Input: add force feedback (rumble) support to RP5 gamepad
  2 files changed, 79 insertions(+)
 
 diff --git a/drivers/input/joystick/retroid.c b/drivers/input/joystick/retroid.c
-index 58714577a053..97e9c7a6cbfe 100644
+index 8f84893..375e7d4 100644
 --- a/drivers/input/joystick/retroid.c
 +++ b/drivers/input/joystick/retroid.c
 @@ -5,6 +5,7 @@
@@ -111,7 +111,7 @@ index 58714577a053..97e9c7a6cbfe 100644
  MODULE_AUTHOR("Teguh Sobirin <teguh@sobir.in>");
 +MODULE_AUTHOR("ROCKNIX Team <admin@rocknix.org>");
 diff --git a/drivers/input/misc/qcom-spmi-haptics.c b/drivers/input/misc/qcom-spmi-haptics.c
-index 64ef78ec1821..96e6e8c73980 100644
+index 64ef78e..96e6e8c 100644
 --- a/drivers/input/misc/qcom-spmi-haptics.c
 +++ b/drivers/input/misc/qcom-spmi-haptics.c
 @@ -23,6 +23,7 @@
@@ -131,7 +131,7 @@ index 64ef78ec1821..96e6e8c73980 100644
  static inline bool is_secure_addr(u16 addr)
  {
  	return (addr & 0xFF) > 0xD0;
-@@ -775,6 +778,22 @@ static int spmi_haptics_play_effect(struct input_dev *dev, void *data,
+@@ -775,6 +778,22 @@ end:
  	return 0;
  }
  
@@ -183,6 +183,3 @@ index 64ef78ec1821..96e6e8c73980 100644
  }
  
  static const struct of_device_id spmi_haptics_match_table[] = {
--- 
-2.34.1
-

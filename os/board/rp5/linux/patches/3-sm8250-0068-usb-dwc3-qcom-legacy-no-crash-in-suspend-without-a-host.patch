@@ -15,9 +15,11 @@ dwc3_qcom_suspend). Checked by forcing host mode, unbinding the xhci
 driver and suspending: it suspends and resumes cleanly.
 
 ---
+diff --git a/drivers/usb/dwc3/dwc3-qcom-legacy.c b/drivers/usb/dwc3/dwc3-qcom-legacy.c
+index d3fad0f..e941bfb 100644
 --- a/drivers/usb/dwc3/dwc3-qcom-legacy.c
 +++ b/drivers/usb/dwc3/dwc3-qcom-legacy.c
-@@ -326,7 +326,10 @@
+@@ -326,7 +326,10 @@ static enum usb_device_speed dwc3_qcom_read_usb2_speed(struct dwc3_qcom *qcom, i
  	/*
  	 * FIXME: Fix this layering violation.
  	 */

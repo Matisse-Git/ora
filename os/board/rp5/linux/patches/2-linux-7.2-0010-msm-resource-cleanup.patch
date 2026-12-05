@@ -9,7 +9,7 @@ Subject: [PATCH 1/7] drm/msm/dpu: release topology on reservation failure to
  1 file changed, 10 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
-index 42d0a529b4d5..6431e9129fa4 100644
+index 42d0a52..6431e91 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c
 @@ -1451,16 +1451,23 @@ static int dpu_crtc_assign_resources(struct drm_crtc *crtc,
@@ -39,83 +39,8 @@ index 42d0a529b4d5..6431e9129fa4 100644
  
  	num_ctl = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
  						crtc_state->crtc,
--- 
-2.55.0
-
-
-From 6a92dfa8cb99a772076f7106bccda0c2f0469dd9 Mon Sep 17 00:00:00 2001
-From: JS Deck <jsdeckerido@gmail.com>
-Date: Sun, 10 May 2026 20:33:56 -0300
-Subject: [PATCH 2/7] drm/msm/dpu: reset unassigned resource slots to NULL on
- topology update
-
----
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c | 22 ++++++++++++++-------
- 1 file changed, 15 insertions(+), 7 deletions(-)
-
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index eba1d52211f6..334a49106e6f 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-@@ -1206,9 +1206,13 @@ static void dpu_encoder_virt_atomic_mode_set(struct drm_encoder *drm_enc,
- 						       ARRAY_SIZE(hw_pp));
- 	}
- 
--	for (i = 0; i < num_cwb; i++) {
--		dpu_enc->hw_cwb[i] = to_dpu_hw_cwb(hw_cwb[i]);
--		cwb_mask |= BIT(dpu_enc->hw_cwb[i]->idx - CWB_0);
-+	for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_cwb); i++) {
-+		if (i < num_cwb) {
-+			dpu_enc->hw_cwb[i] = to_dpu_hw_cwb(hw_cwb[i]);
-+			cwb_mask |= BIT(dpu_enc->hw_cwb[i]->idx - CWB_0);
-+		} else {
-+			dpu_enc->hw_cwb[i] = NULL;
-+		}
- 	}
- 
- 	dpu_enc->cwb_mask = cwb_mask;
-@@ -1216,16 +1220,20 @@ static void dpu_encoder_virt_atomic_mode_set(struct drm_encoder *drm_enc,
- 	num_ctl = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
- 		drm_enc->crtc, DPU_HW_BLK_CTL, hw_ctl, ARRAY_SIZE(hw_ctl));
- 
--	for (i = 0; i < MAX_CHANNELS_PER_ENC; i++)
-+	for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_pp); i++)
- 		dpu_enc->hw_pp[i] = i < num_pp ? to_dpu_hw_pingpong(hw_pp[i])
- 						: NULL;
- 
- 	num_dsc = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
- 						drm_enc->crtc, DPU_HW_BLK_DSC,
- 						hw_dsc, ARRAY_SIZE(hw_dsc));
--	for (i = 0; i < num_dsc; i++) {
--		dpu_enc->hw_dsc[i] = to_dpu_hw_dsc(hw_dsc[i]);
--		dsc_mask |= BIT(dpu_enc->hw_dsc[i]->idx - DSC_0);
-+	for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_dsc); i++) {
-+		if (i < num_dsc) {
-+			dpu_enc->hw_dsc[i] = to_dpu_hw_dsc(hw_dsc[i]);
-+			dsc_mask |= BIT(dpu_enc->hw_dsc[i]->idx - DSC_0);
-+		} else {
-+			dpu_enc->hw_dsc[i] = NULL;
-+		}
- 	}
- 
- 	dpu_enc->dsc_mask = dsc_mask;
--- 
-2.54.0
-
-
-From fdb0918d013279b25659caa7ba42649aedd4ba2d Mon Sep 17 00:00:00 2001
-From: JS Deck <jsdeckerido@gmail.com>
-Date: Sun, 10 May 2026 21:07:49 -0300
-Subject: [PATCH 3/7] drm/msm/dpu: save layer mixers in encoder mode set and
- perform clean up on them instead of newly assigned ones
-
----
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c   | 87 ++++++++++++++-----
- .../gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h  | 19 +---
- 2 files changed, 64 insertions(+), 42 deletions(-)
-
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index 334a49106e6f..bc1f1dacddbc 100644
+index 778e231..bd885e2 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 @@ -133,6 +133,7 @@ enum dpu_enc_rc_states {
@@ -163,7 +88,58 @@ index 334a49106e6f..bc1f1dacddbc 100644
  	if (is_cwb_encoder) {
  		num_pp = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
  						       drm_enc->crtc,
-@@ -2186,42 +2197,42 @@ void dpu_encoder_kickoff(struct drm_encoder *drm_enc)
+@@ -1206,9 +1217,13 @@ static void dpu_encoder_virt_atomic_mode_set(struct drm_encoder *drm_enc,
+ 						       ARRAY_SIZE(hw_pp));
+ 	}
+ 
+-	for (i = 0; i < num_cwb; i++) {
+-		dpu_enc->hw_cwb[i] = to_dpu_hw_cwb(hw_cwb[i]);
+-		cwb_mask |= BIT(dpu_enc->hw_cwb[i]->idx - CWB_0);
++	for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_cwb); i++) {
++		if (i < num_cwb) {
++			dpu_enc->hw_cwb[i] = to_dpu_hw_cwb(hw_cwb[i]);
++			cwb_mask |= BIT(dpu_enc->hw_cwb[i]->idx - CWB_0);
++		} else {
++			dpu_enc->hw_cwb[i] = NULL;
++		}
+ 	}
+ 
+ 	dpu_enc->cwb_mask = cwb_mask;
+@@ -1216,16 +1231,20 @@ static void dpu_encoder_virt_atomic_mode_set(struct drm_encoder *drm_enc,
+ 	num_ctl = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
+ 		drm_enc->crtc, DPU_HW_BLK_CTL, hw_ctl, ARRAY_SIZE(hw_ctl));
+ 
+-	for (i = 0; i < MAX_CHANNELS_PER_ENC; i++)
++	for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_pp); i++)
+ 		dpu_enc->hw_pp[i] = i < num_pp ? to_dpu_hw_pingpong(hw_pp[i])
+ 						: NULL;
+ 
+ 	num_dsc = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
+ 						drm_enc->crtc, DPU_HW_BLK_DSC,
+ 						hw_dsc, ARRAY_SIZE(hw_dsc));
+-	for (i = 0; i < num_dsc; i++) {
+-		dpu_enc->hw_dsc[i] = to_dpu_hw_dsc(hw_dsc[i]);
+-		dsc_mask |= BIT(dpu_enc->hw_dsc[i]->idx - DSC_0);
++	for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_dsc); i++) {
++		if (i < num_dsc) {
++			dpu_enc->hw_dsc[i] = to_dpu_hw_dsc(hw_dsc[i]);
++			dsc_mask |= BIT(dpu_enc->hw_dsc[i]->idx - DSC_0);
++		} else {
++			dpu_enc->hw_dsc[i] = NULL;
++		}
+ 	}
+ 
+ 	dpu_enc->dsc_mask = dsc_mask;
+@@ -1302,7 +1321,7 @@ static void _dpu_encoder_virt_enable_helper(struct drm_encoder *drm_enc)
+ 	if (dpu_enc->disp_info.intf_type == INTF_DSI &&
+ 			!WARN_ON(dpu_enc->num_phys_encs == 0)) {
+ 		unsigned bpc = dpu_enc->connector->display_info.bpc;
+-		for (i = 0; i < MAX_CHANNELS_PER_ENC; i++) {
++		for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_pp); i++) {
+ 			if (!dpu_enc->hw_pp[i])
+ 				continue;
+ 			_dpu_encoder_setup_dither(dpu_enc->hw_pp[i], bpc);
+@@ -2178,42 +2197,42 @@ void dpu_encoder_kickoff(struct drm_encoder *drm_enc)
  
  static void dpu_encoder_helper_reset_mixers(struct dpu_encoder_phys *phys_enc)
  {
@@ -229,7 +205,72 @@ index 334a49106e6f..bc1f1dacddbc 100644
  }
  
  static void dpu_encoder_dsc_pipe_clr(struct dpu_hw_ctl *ctl,
-@@ -2907,6 +2918,34 @@ enum dpu_intf_mode dpu_encoder_get_intf_mode(struct drm_encoder *encoder)
+@@ -2295,8 +2314,10 @@ void dpu_encoder_helper_phys_cleanup(struct dpu_encoder_phys *phys_enc)
+ 		}
+ 	}
+ 
+-	if (phys_enc->hw_pp && phys_enc->hw_pp->ops.setup_dither)
+-		phys_enc->hw_pp->ops.setup_dither(phys_enc->hw_pp, NULL);
++	if (dpu_enc->disp_info.intf_type == INTF_DSI)
++		for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_pp); i++)
++			if (dpu_enc->hw_pp[i] && dpu_enc->hw_pp[i]->ops.setup_dither)
++				dpu_enc->hw_pp[i]->ops.setup_dither(dpu_enc->hw_pp[i], NULL);
+ 
+ 	if (dpu_enc->cwb_mask)
+ 		dpu_encoder_helper_phys_setup_cwb(phys_enc, false);
+@@ -2324,7 +2345,7 @@ void dpu_encoder_helper_phys_cleanup(struct dpu_encoder_phys *phys_enc)
+ 		dpu_enc->dsc = NULL;
+ 	}
+ 
+-	intf_cfg.stream_sel = 0; /* Don't care value for video mode */
++	intf_cfg.stream_sel = 0; /* Ignored by reset_intf_cfg */
+ 	intf_cfg.mode_3d = dpu_encoder_helper_get_3d_blend_mode(phys_enc);
+ 	intf_cfg.dsc = dpu_encoder_helper_get_dsc(phys_enc);
+ 	intf_cfg.cwb = dpu_enc->cwb_mask;
+@@ -2353,11 +2374,6 @@ void dpu_encoder_helper_phys_setup_cwb(struct dpu_encoder_phys *phys_enc,
+ 	struct dpu_hw_ctl *hw_ctl;
+ 	struct dpu_hw_cwb_setup_cfg cwb_cfg;
+ 
+-	struct dpu_kms *dpu_kms;
+-	struct dpu_global_state *global_state;
+-	struct dpu_hw_blk *rt_pp_list[MAX_CHANNELS_PER_ENC];
+-	int num_pp;
+-
+ 	if (!phys_enc->hw_wb)
+ 		return;
+ 
+@@ -2369,18 +2385,6 @@ void dpu_encoder_helper_phys_setup_cwb(struct dpu_encoder_phys *phys_enc,
+ 		return;
+ 	}
+ 
+-	dpu_kms = phys_enc->dpu_kms;
+-	global_state = dpu_kms_get_existing_global_state(dpu_kms);
+-	num_pp = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
+-					       phys_enc->parent->crtc,
+-					       DPU_HW_BLK_PINGPONG, rt_pp_list,
+-					       ARRAY_SIZE(rt_pp_list));
+-
+-	if (num_pp == 0 || num_pp > MAX_CHANNELS_PER_ENC) {
+-		DPU_DEBUG_ENC(dpu_enc, "invalid num_pp %d\n", num_pp);
+-		return;
+-	}
+-
+ 	/*
+ 	 * The CWB mux supports using LM or DSPP as tap points. For now,
+ 	 * always use LM tap point
+@@ -2393,9 +2397,8 @@ void dpu_encoder_helper_phys_setup_cwb(struct dpu_encoder_phys *phys_enc,
+ 			continue;
+ 
+ 		if (enable) {
+-			struct dpu_hw_pingpong *hw_pp =
+-					to_dpu_hw_pingpong(rt_pp_list[i]);
+-			cwb_cfg.pp_idx = hw_pp->idx;
++			cwb_cfg.pp_idx = i < ARRAY_SIZE(dpu_enc->hw_pp) && dpu_enc->hw_pp[i] ?
++					dpu_enc->hw_pp[i]->idx : PINGPONG_NONE;
+ 		} else {
+ 			cwb_cfg.pp_idx = PINGPONG_NONE;
+ 		}
+@@ -2899,6 +2902,34 @@ enum dpu_intf_mode dpu_encoder_get_intf_mode(struct drm_encoder *encoder)
  	return INTF_MODE_NONE;
  }
  
@@ -265,7 +306,7 @@ index 334a49106e6f..bc1f1dacddbc 100644
   * dpu_encoder_helper_get_cwb_mask - get CWB blocks mask for the DPU encoder
   * @phys_enc: Pointer to physical encoder structure
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
-index 61b22d949454..10fd1431db12 100644
+index 61b22d9..10fd143 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
 @@ -290,24 +290,7 @@ struct dpu_encoder_phys *dpu_encoder_phys_wb_init(struct drm_device *dev,
@@ -294,140 +335,11 @@ index 61b22d949454..10fd1431db12 100644
  
  unsigned int dpu_encoder_helper_get_cwb_mask(struct dpu_encoder_phys *phys_enc);
  
--- 
-2.54.0
-
-
-From ce9885f79d008118c6304ba3ffca3d5264a20b91 Mon Sep 17 00:00:00 2001
-From: JS Deck <jsdeckerido@gmail.com>
-Date: Sun, 10 May 2026 21:09:46 -0300
-Subject: [PATCH 4/7] drm/msm/dpu: perform setup_dither clean up the same way
- it was set up
-
----
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
-
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index bc1f1dacddbc..93062539242b 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-@@ -1321,7 +1321,7 @@ static void _dpu_encoder_virt_enable_helper(struct drm_encoder *drm_enc)
- 	if (dpu_enc->disp_info.intf_type == INTF_DSI &&
- 			!WARN_ON(dpu_enc->num_phys_encs == 0)) {
- 		unsigned bpc = dpu_enc->connector->display_info.bpc;
--		for (i = 0; i < MAX_CHANNELS_PER_ENC; i++) {
-+		for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_pp); i++) {
- 			if (!dpu_enc->hw_pp[i])
- 				continue;
- 			_dpu_encoder_setup_dither(dpu_enc->hw_pp[i], bpc);
-@@ -2314,8 +2314,10 @@ void dpu_encoder_helper_phys_cleanup(struct dpu_encoder_phys *phys_enc)
- 		}
- 	}
- 
--	if (phys_enc->hw_pp && phys_enc->hw_pp->ops.setup_dither)
--		phys_enc->hw_pp->ops.setup_dither(phys_enc->hw_pp, NULL);
-+	if (dpu_enc->disp_info.intf_type == INTF_DSI)
-+		for (i = 0; i < ARRAY_SIZE(dpu_enc->hw_pp); i++)
-+			if (dpu_enc->hw_pp[i] && dpu_enc->hw_pp[i]->ops.setup_dither)
-+				dpu_enc->hw_pp[i]->ops.setup_dither(dpu_enc->hw_pp[i], NULL);
- 
- 	if (dpu_enc->cwb_mask)
- 		dpu_encoder_helper_phys_setup_cwb(phys_enc, false);
--- 
-2.54.0
-
-
-From 71bb5baff40e80e6d38cff88aa38b50a447c50a5 Mon Sep 17 00:00:00 2001
-From: JS Deck <jsdeckerido@gmail.com>
-Date: Sun, 10 May 2026 21:17:58 -0300
-Subject: [PATCH 5/7] drm/msm/dpu: use cached pingpongs from encoder atomic set
- in cwb setup
-
----
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c | 22 ++-------------------
- 1 file changed, 2 insertions(+), 20 deletions(-)
-
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index 93062539242b..f0f92a875ee2 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-@@ -2374,11 +2374,6 @@ void dpu_encoder_helper_phys_setup_cwb(struct dpu_encoder_phys *phys_enc,
- 	struct dpu_hw_ctl *hw_ctl;
- 	struct dpu_hw_cwb_setup_cfg cwb_cfg;
- 
--	struct dpu_kms *dpu_kms;
--	struct dpu_global_state *global_state;
--	struct dpu_hw_blk *rt_pp_list[MAX_CHANNELS_PER_ENC];
--	int num_pp;
--
- 	if (!phys_enc->hw_wb)
- 		return;
- 
-@@ -2390,18 +2385,6 @@ void dpu_encoder_helper_phys_setup_cwb(struct dpu_encoder_phys *phys_enc,
- 		return;
- 	}
- 
--	dpu_kms = phys_enc->dpu_kms;
--	global_state = dpu_kms_get_existing_global_state(dpu_kms);
--	num_pp = dpu_rm_get_assigned_resources(&dpu_kms->rm, global_state,
--					       phys_enc->parent->crtc,
--					       DPU_HW_BLK_PINGPONG, rt_pp_list,
--					       ARRAY_SIZE(rt_pp_list));
--
--	if (num_pp == 0 || num_pp > MAX_CHANNELS_PER_ENC) {
--		DPU_DEBUG_ENC(dpu_enc, "invalid num_pp %d\n", num_pp);
--		return;
--	}
--
- 	/*
- 	 * The CWB mux supports using LM or DSPP as tap points. For now,
- 	 * always use LM tap point
-@@ -2414,9 +2397,8 @@ void dpu_encoder_helper_phys_setup_cwb(struct dpu_encoder_phys *phys_enc,
- 			continue;
- 
- 		if (enable) {
--			struct dpu_hw_pingpong *hw_pp =
--					to_dpu_hw_pingpong(rt_pp_list[i]);
--			cwb_cfg.pp_idx = hw_pp->idx;
-+			cwb_cfg.pp_idx = i < ARRAY_SIZE(dpu_enc->hw_pp) && dpu_enc->hw_pp[i] ?
-+					dpu_enc->hw_pp[i]->idx : PINGPONG_NONE;
- 		} else {
- 			cwb_cfg.pp_idx = PINGPONG_NONE;
- 		}
--- 
-2.54.0
-
-
-From 571a73cfd042e4ff27b2d88035dcb00a9247467a Mon Sep 17 00:00:00 2001
-From: JS Deck <jsdeckerido@gmail.com>
-Date: Sun, 10 May 2026 21:23:04 -0300
-Subject: [PATCH 6/7] drm/msm/dpu: use common helper cleanup function in cmd
- mode disable
-
----
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c          |  2 +-
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c | 10 +---------
- 2 files changed, 2 insertions(+), 10 deletions(-)
-
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index f0f92a875ee2..2756c5702f34 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-@@ -2345,7 +2345,7 @@ void dpu_encoder_helper_phys_cleanup(struct dpu_encoder_phys *phys_enc)
- 		dpu_enc->dsc = NULL;
- 	}
- 
--	intf_cfg.stream_sel = 0; /* Don't care value for video mode */
-+	intf_cfg.stream_sel = 0; /* Ignored by reset_intf_cfg */
- 	intf_cfg.mode_3d = dpu_encoder_helper_get_3d_blend_mode(phys_enc);
- 	intf_cfg.dsc = dpu_encoder_helper_get_dsc(phys_enc);
- 	intf_cfg.cwb = dpu_enc->cwb_mask;
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
-index 93db1484f606..8b60b747d4aa 100644
+index 45079ee..111f9dd 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
-@@ -532,7 +532,6 @@ static void dpu_encoder_phys_cmd_disable(struct dpu_encoder_phys *phys_enc)
+@@ -538,7 +538,6 @@ static void dpu_encoder_phys_cmd_disable(struct dpu_encoder_phys *phys_enc)
  {
  	struct dpu_encoder_phys_cmd *cmd_enc =
  		to_dpu_encoder_phys_cmd(phys_enc);
@@ -435,7 +347,7 @@ index 93db1484f606..8b60b747d4aa 100644
  
  	if (phys_enc->enable_state == DPU_ENC_DISABLED) {
  		DPU_ERROR_CMDENC(cmd_enc, "already disabled\n");
-@@ -560,14 +559,7 @@ static void dpu_encoder_phys_cmd_disable(struct dpu_encoder_phys *phys_enc)
+@@ -566,14 +565,7 @@ static void dpu_encoder_phys_cmd_disable(struct dpu_encoder_phys *phys_enc)
  			phys_enc->hw_pp->ops.disable_tearcheck(phys_enc->hw_pp);
  	}
  
@@ -451,21 +363,8 @@ index 93db1484f606..8b60b747d4aa 100644
  
  	phys_enc->enable_state = DPU_ENC_DISABLED;
  }
--- 
-2.54.0
-
-
-From 6e4fa646696679dc25cc21431d2e4457d01d9232 Mon Sep 17 00:00:00 2001
-From: JS Deck <jsdeckerido@gmail.com>
-Date: Sun, 10 May 2026 21:26:03 -0300
-Subject: [PATCH 7/7] drm/msm/dpu: reset DSC_CMN_MAIN_CNF in dsc disable
-
----
- drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c | 1 +
- 1 file changed, 1 insertion(+)
-
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
-index b3395e9c34a1..b8a330d813e6 100644
+index b3395e9..b8a330d 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
 @@ -78,6 +78,7 @@ static void dpu_hw_dsc_disable_1_2(struct dpu_hw_dsc *hw_dsc)
@@ -476,6 +375,3 @@ index b3395e9c34a1..b8a330d813e6 100644
  	DPU_REG_WRITE(hw, sblk->ctl.base + DSC_CFG, 0);
  
  	DPU_REG_WRITE(hw, sblk->enc.base + ENC_DF_CTRL, 0);
--- 
-2.54.0
-

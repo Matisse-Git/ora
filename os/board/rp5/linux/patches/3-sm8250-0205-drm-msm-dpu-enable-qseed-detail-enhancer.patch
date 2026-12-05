@@ -23,6 +23,7 @@ Signed-off-by: tiopex <tiopxyz@gmail.com>
  4 files changed, 37 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c
+index b5e50fc..98202ca 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c
 @@ -434,6 +434,7 @@ void dpu_hw_sspp_setup_scaler3(struct dpu_hw_sspp *ctx,
@@ -34,6 +35,7 @@ diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_sspp.c b/drivers/gpu/drm/msm/d
  			ctx->cap->sblk->scaler_blk.base,
  			ctx->cap->sblk->scaler_blk.version,
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c
+index c7a5f4a..948e9ae 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c
 @@ -67,6 +67,8 @@ static u32 dpu_hw_util_log_mask = DPU_DBG_MASK_NONE;
@@ -72,6 +74,7 @@ diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c b/drivers/gpu/drm/msm/d
  		if (scaler_version < 0x2004)
  			_dpu_hw_setup_scaler3_lut(c, scaler3_cfg, scaler_offset);
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h
+index 628befc..f2246f7 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h
 @@ -81,6 +81,7 @@ struct dpu_hw_scaler3_de_cfg {
@@ -93,9 +96,10 @@ diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.h b/drivers/gpu/drm/msm/d
  
  /**
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+index bd678ec..902aeae 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
-@@ -500,6 +500,27 @@ static void _dpu_plane_setup_scaler3(struct dpu_hw_sspp *pipe_hw,
+@@ -509,6 +509,27 @@ static void _dpu_plane_setup_scaler3(struct dpu_hw_sspp *pipe_hw,
  	scale_cfg->lut_flag = 0;
  	scale_cfg->blend_cfg = 1;
  	scale_cfg->enable = 1;

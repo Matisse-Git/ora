@@ -11,6 +11,8 @@ prepare fb and its scanout fence becomes the plane's fence: it signals
 when the rotate completes, or when it starts if the rotator can stay
 ahead of the scanout.
 
+diff --git a/drivers/gpu/drm/msm/Makefile b/drivers/gpu/drm/msm/Makefile
+index 4e8a326..fe8504c 100644
 --- a/drivers/gpu/drm/msm/Makefile
 +++ b/drivers/gpu/drm/msm/Makefile
 @@ -97,6 +97,7 @@ msm-display-$(CONFIG_DRM_MSM_DPU) += \
@@ -21,6 +23,8 @@ ahead of the scanout.
  	disp/dpu1/dpu_rm.o \
  	disp/dpu1/dpu_vbif.o \
  	disp/dpu1/dpu_writeback.o
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+index 5222cb8..bd678ec 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 @@ -27,6 +27,7 @@
@@ -31,7 +35,7 @@ ahead of the scanout.
  
  #define DPU_DEBUG_PLANE(pl, fmt, ...) DRM_DEBUG_ATOMIC("plane%d " fmt,\
  		(pl) ? (pl)->base.base.id : -1, ##__VA_ARGS__)
-@@ -86,6 +87,7 @@ struct dpu_plane {
+@@ -95,6 +96,7 @@ struct dpu_plane {
  	bool is_error;
  	bool is_rt_pipe;
  	const struct dpu_mdss_cfg *catalog;
@@ -39,7 +43,7 @@ ahead of the scanout.
  };
  
  static const uint64_t supported_format_modifiers[] = {
-@@ -679,6 +681,14 @@ static int dpu_plane_prepare_fb(struct drm_plane *plane,
+@@ -688,6 +690,14 @@ static int dpu_plane_prepare_fb(struct drm_plane *plane,
  		return ret;
  	}
  
@@ -54,7 +58,7 @@ ahead of the scanout.
  	return 0;
  }
  
-@@ -695,6 +705,9 @@ static void dpu_plane_cleanup_fb(struct drm_plane *plane,
+@@ -704,6 +714,9 @@ static void dpu_plane_cleanup_fb(struct drm_plane *plane,
  
  	DPU_DEBUG_PLANE(pdpu, "FB[%u]\n", old_state->fb->base.id);
  
@@ -64,7 +68,7 @@ ahead of the scanout.
  	msm_framebuffer_cleanup(old_state->fb, old_pstate->needs_dirtyfb);
  }
  
-@@ -1301,6 +1314,12 @@ static int dpu_plane_virtual_assign_resources(struct drm_crtc *crtc,
+@@ -1305,6 +1318,12 @@ static int dpu_plane_virtual_assign_resources(struct drm_crtc *crtc,
  	if (!plane_state->fb)
  		return -EINVAL;
  
@@ -77,7 +81,7 @@ ahead of the scanout.
  	ret = dpu_plane_split(plane, plane_state, crtc_state);
  	if (ret)
  		return ret;
-@@ -1580,6 +1599,9 @@ static void dpu_plane_sspp_atomic_update(struct drm_plane *plane,
+@@ -1584,6 +1603,9 @@ static void dpu_plane_sspp_atomic_update(struct drm_plane *plane,
  
  	dpu_format_populate_addrs(new_state->fb, &pstate->layout);
  
@@ -87,7 +91,7 @@ ahead of the scanout.
  	DPU_DEBUG_PLANE(pdpu, "FB[%u] " DRM_RECT_FP_FMT "->crtc%u " DRM_RECT_FMT
  			", %p4cc ubwc %d\n", fb->base.id, DRM_RECT_FP_ARG(&state->src),
  			crtc->base.id, DRM_RECT_ARG(&state->dst),
-@@ -1663,6 +1685,7 @@ static void dpu_plane_atomic_update(struct drm_plane *plane,
+@@ -1667,6 +1689,7 @@ static void dpu_plane_atomic_update(struct drm_plane *plane,
  static void dpu_plane_destroy_state(struct drm_plane *plane,
  		struct drm_plane_state *state)
  {
@@ -95,7 +99,7 @@ ahead of the scanout.
  	__drm_atomic_helper_plane_destroy_state(state);
  	kfree(to_dpu_plane_state(state));
  }
-@@ -1693,6 +1716,8 @@ dpu_plane_duplicate_state(struct drm_plane *plane)
+@@ -1697,6 +1720,8 @@ dpu_plane_duplicate_state(struct drm_plane *plane)
  	DPU_DEBUG_PLANE(pdpu, "\n");
  
  	pstate->pending = false;
@@ -104,7 +108,7 @@ ahead of the scanout.
  
  	__drm_atomic_helper_plane_duplicate_state(plane, &pstate->base);
  
-@@ -1886,6 +1911,8 @@ static struct drm_plane *dpu_plane_init_common(struct drm_device *dev,
+@@ -1890,6 +1915,8 @@ static struct drm_plane *dpu_plane_init_common(struct drm_device *dev,
  
  	if (inline_rotation)
  		supported_rotations |= DRM_MODE_ROTATE_MASK;
@@ -113,6 +117,8 @@ ahead of the scanout.
  
  	drm_plane_create_rotation_property(plane,
  		    DRM_MODE_ROTATE_0, supported_rotations);
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.h
+index d2e7c8c..4117093 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.h
 @@ -14,6 +14,8 @@
@@ -135,6 +141,9 @@ ahead of the scanout.
  	struct dpu_hw_fmt_layout layout;
  };
  
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane_rot.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane_rot.c
+new file mode 100644
+index 0000000..2c3d182
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane_rot.c
 @@ -0,0 +1,317 @@
@@ -455,6 +464,9 @@ ahead of the scanout.
 +
 +	pstate->layout = dst;
 +}
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane_rot.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane_rot.h
+new file mode 100644
+index 0000000..e570c73
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane_rot.h
 @@ -0,0 +1,39 @@

@@ -7,27 +7,11 @@ fetch. The vendor device trees list the line width per use case, and a
 scaled fetch has its own limit because the scaler has its own line
 buffer. That limit can be wider or narrower than max_linewidth.
 
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
-@@ -274,6 +274,7 @@
-  * @has_idle_pc        indicate if idle power collapse feature is supported
-  * @has_3d_merge       indicate if 3D merge is supported
-  * @max_linewidth      max linewidth for sspp
-+ * @max_linewidth_scaling  max linewidth for a scaled sspp fetch, 0 if same
-  * @pixel_ram_size     size of latency hiding and de-tiling buffer in bytes
-  * @max_hdeci_exp      max horizontal decimation supported (max is 2^value)
-  * @max_vdeci_exp      max vertical decimation supported (max is 2^value)
-@@ -287,6 +288,7 @@
- 	bool has_3d_merge;
- 	/* SSPP limits */
- 	u32 max_linewidth;
-+	u32 max_linewidth_scaling;
- 	u32 pixel_ram_size;
- 	u32 max_hdeci_exp;
- 	u32 max_vdeci_exp;
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h
+index 3858ac3..a591bab 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,7 @@ static const struct dpu_caps sm8250_dpu_caps = {
  	.has_idle_pc = true,
  	.has_3d_merge = true,
  	.max_linewidth = 4096,
@@ -35,9 +19,11 @@ buffer. That limit can be wider or narrower than max_linewidth.
  	.pixel_ram_size = DEFAULT_PIXEL_RAM_SIZE,
  };
  
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h
+index cc85ba7..40749dd 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h
-@@ -13,6 +13,7 @@
+@@ -13,6 +13,7 @@ static const struct dpu_caps sm6115_dpu_caps = {
  	.has_dim_layer = true,
  	.has_idle_pc = true,
  	.max_linewidth = 2160,
@@ -45,9 +31,31 @@ buffer. That limit can be wider or narrower than max_linewidth.
  	.pixel_ram_size = DEFAULT_PIXEL_RAM_SIZE,
  };
  
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
+index ce445ba..134b2b5 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
+@@ -275,6 +275,7 @@ struct dpu_rotation_cfg {
+  * @has_idle_pc        indicate if idle power collapse feature is supported
+  * @has_3d_merge       indicate if 3D merge is supported
+  * @max_linewidth      max linewidth for sspp
++ * @max_linewidth_scaling  max linewidth for a scaled sspp fetch, 0 if same
+  * @pixel_ram_size     size of latency hiding and de-tiling buffer in bytes
+  * @max_hdeci_exp      max horizontal decimation supported (max is 2^value)
+  * @max_vdeci_exp      max vertical decimation supported (max is 2^value)
+@@ -288,6 +289,7 @@ struct dpu_caps {
+ 	bool has_3d_merge;
+ 	/* SSPP limits */
+ 	u32 max_linewidth;
++	u32 max_linewidth_scaling;
+ 	u32 pixel_ram_size;
+ 	u32 max_hdeci_exp;
+ 	u32 max_vdeci_exp;
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+index 0869842..1f6a598 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
-@@ -880,6 +880,7 @@
+@@ -892,6 +892,7 @@ static int dpu_plane_split(struct drm_plane *plane,
  	struct dpu_sw_pipe_cfg *r_pipe_cfg;
  	const struct drm_display_mode *mode = &crtc_state->adjusted_mode;
  	uint32_t max_linewidth;
@@ -55,17 +63,16 @@ buffer. That limit can be wider or narrower than max_linewidth.
  	u32 num_lm;
  	int stage_id, num_stages;
  
-@@ -947,14 +948,20 @@
- 
+@@ -960,13 +961,19 @@ static int dpu_plane_split(struct drm_plane *plane,
  		DPU_DEBUG_PLANE(pdpu, "Got clip src:" DRM_RECT_FMT " dst: " DRM_RECT_FMT "\n",
  				DRM_RECT_ARG(&pipe_cfg->src_rect), DRM_RECT_ARG(&pipe_cfg->dst_rect));
-+
+ 
 +		pipe_linewidth = max_linewidth;
 +		if (pdpu->catalog->caps->max_linewidth_scaling &&
 +		    (drm_rect_width(&pipe_cfg->src_rect) != drm_rect_width(&pipe_cfg->dst_rect) ||
 +		     drm_rect_height(&pipe_cfg->src_rect) != drm_rect_height(&pipe_cfg->dst_rect)))
 +			pipe_linewidth = pdpu->catalog->caps->max_linewidth_scaling;
- 
++
  		/* Split wide rect into 2 rect */
 -		if ((drm_rect_width(&pipe_cfg->src_rect) > max_linewidth) ||
 +		if ((drm_rect_width(&pipe_cfg->src_rect) > pipe_linewidth) ||

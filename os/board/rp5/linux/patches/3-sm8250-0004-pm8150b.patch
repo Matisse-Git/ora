@@ -1,6 +1,7 @@
-diff -rupbN linux.orig/arch/arm64/boot/dts/qcom/pm8150b.dtsi linux/arch/arm64/boot/dts/qcom/pm8150b.dtsi
---- linux.orig/arch/arm64/boot/dts/qcom/pm8150b.dtsi	2024-11-29 14:02:15.559060845 +0000
-+++ linux/arch/arm64/boot/dts/qcom/pm8150b.dtsi	2024-11-29 14:35:58.144509809 +0000
+diff --git a/arch/arm64/boot/dts/qcom/pm8150b.dtsi b/arch/arm64/boot/dts/qcom/pm8150b.dtsi
+index b83be4b..a7a6abf 100644
+--- a/arch/arm64/boot/dts/qcom/pm8150b.dtsi
++++ b/arch/arm64/boot/dts/qcom/pm8150b.dtsi
 @@ -5,6 +5,7 @@
   */
  
@@ -9,7 +10,7 @@ diff -rupbN linux.orig/arch/arm64/boot/dts/qcom/pm8150b.dtsi linux/arch/arm64/bo
  #include <dt-bindings/interrupt-controller/irq.h>
  #include <dt-bindings/spmi/spmi.h>
  
-@@ -107,6 +108,34 @@
+@@ -106,6 +107,34 @@
  			#thermal-sensor-cells = <0>;
  		};
  
@@ -44,7 +45,7 @@ diff -rupbN linux.orig/arch/arm64/boot/dts/qcom/pm8150b.dtsi linux/arch/arm64/bo
  		pm8150b_adc: adc@3100 {
  			compatible = "qcom,spmi-adc5";
  			reg = <0x3100>;
-@@ -133,6 +162,18 @@
+@@ -132,6 +161,18 @@
  				label = "die_temp";
  			};
  
@@ -63,7 +64,7 @@ diff -rupbN linux.orig/arch/arm64/boot/dts/qcom/pm8150b.dtsi linux/arch/arm64/bo
  			channel@9 {
  				reg = <ADC5_CHG_TEMP>;
  				qcom,pre-scaling = <1 1>;
-@@ -176,5 +217,20 @@
+@@ -175,5 +216,20 @@
  
  			status = "disabled";
  		};

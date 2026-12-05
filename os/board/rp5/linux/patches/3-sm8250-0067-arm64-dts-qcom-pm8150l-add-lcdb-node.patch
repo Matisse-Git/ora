@@ -6,6 +6,8 @@ alongside the other pmic@5 children, disabled by default, so boards that
 use it can enable it and describe their rail constraints.
 
 ---
+diff --git a/arch/arm64/boot/dts/qcom/pm8150l.dtsi b/arch/arm64/boot/dts/qcom/pm8150l.dtsi
+index 3911d6d..847264f 100644
 --- a/arch/arm64/boot/dts/qcom/pm8150l.dtsi
 +++ b/arch/arm64/boot/dts/qcom/pm8150l.dtsi
 @@ -121,6 +121,13 @@

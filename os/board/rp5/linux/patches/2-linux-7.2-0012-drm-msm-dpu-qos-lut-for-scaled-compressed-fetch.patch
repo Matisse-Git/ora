@@ -8,6 +8,8 @@ and give qseed-fed macrotile fetches a curve that reaches the top
 request levels much sooner, because the scaler drains a line before a
 plain fetch would have needed it.
 
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h
+index 0e311d5..3858ac3 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_0_sm8250.h
 @@ -341,7 +341,9 @@ static const struct dpu_perf_cfg sm8250_perf_data = {
@@ -21,6 +23,8 @@ plain fetch would have needed it.
  	},
  	.cdp_cfg = {
  		{.rd_enable = 1, .wr_enable = 1},
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h
+index 20a2e9f..cc85ba7 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/catalog/dpu_6_3_sm6115.h
 @@ -113,7 +113,9 @@ static const struct dpu_perf_cfg sm6115_perf_data = {
@@ -34,6 +38,8 @@ plain fetch would have needed it.
  	},
  	.cdp_cfg = {
  		{.rd_enable = 1, .wr_enable = 1},
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
+index 2e10add..010c095 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c
 @@ -720,6 +720,11 @@ static const struct dpu_qos_lut_entry sc7180_qos_macrotile[] = {
@@ -48,6 +54,8 @@ plain fetch would have needed it.
  static const struct dpu_qos_lut_entry kaanapali_qos_macrotile[] = {
  	{.fl = 0, .lut = 0x0011223344556666},
  };
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
+index f45faf8..ce445ba 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h
 @@ -229,6 +229,7 @@ enum dpu_qos_lut_usage {
@@ -58,6 +66,8 @@ plain fetch would have needed it.
  	DPU_QOS_LUT_USAGE_MAX,
  };
  
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+index 7b92082..06467fd 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 @@ -256,7 +256,8 @@ static void _dpu_plane_set_qos_lut(struct drm_plane *plane,

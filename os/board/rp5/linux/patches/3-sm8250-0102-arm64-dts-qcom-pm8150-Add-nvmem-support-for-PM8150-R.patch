@@ -9,10 +9,10 @@ Subject: [PATCH] arm64: dts: qcom: pm8150: Add nvmem support for PM8150 RTC
  1 file changed, 15 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/pm8150.dtsi b/arch/arm64/boot/dts/qcom/pm8150.dtsi
-index d2568686a098..793185820f5f 100644
+index d256868..d09a542 100644
 --- a/arch/arm64/boot/dts/qcom/pm8150.dtsi
 +++ b/arch/arm64/boot/dts/qcom/pm8150.dtsi
-@@ -121,6 +121,21 @@ rtc@6000 {
+@@ -121,6 +121,21 @@
  			reg = <0x6000>, <0x6100>;
  			reg-names = "rtc", "alarm";
  			interrupts = <0x0 0x61 0x1 IRQ_TYPE_NONE>;
@@ -34,6 +34,3 @@ index d2568686a098..793185820f5f 100644
  		};
  
  		pm8150_gpios: gpio@c000 {
--- 
-2.34.1
-

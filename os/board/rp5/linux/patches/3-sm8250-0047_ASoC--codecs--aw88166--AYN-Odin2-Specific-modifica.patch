@@ -11,7 +11,7 @@ Subject: [PATCH] ASoC: codecs: aw88166: AYN SM8550 Specific modification
  1 file changed, 38 insertions(+), 5 deletions(-)
 
 diff --git a/sound/soc/codecs/aw88166.c b/sound/soc/codecs/aw88166.c
-index daee4de9e3b0..58571a50b5c0 100644
+index 3f15f4a..bc8c213 100644
 --- a/sound/soc/codecs/aw88166.c
 +++ b/sound/soc/codecs/aw88166.c
 @@ -12,6 +12,7 @@
@@ -22,7 +22,7 @@ index daee4de9e3b0..58571a50b5c0 100644
  #include <linux/regmap.h>
  #include <sound/soc.h>
  #include "aw88166.h"
-@@ -798,8 +799,9 @@ static int aw88166_dev_start(struct aw88166 *aw88166)
+@@ -798,8 +799,9 @@ pll_check_fail:
  static int aw_dev_dsp_update_container(struct aw_device *aw_dev,
  			unsigned char *data, unsigned int len, unsigned short base)
  {
@@ -56,7 +56,7 @@ index daee4de9e3b0..58571a50b5c0 100644
  
  	return 0;
  }
-@@ -1802,9 +1828,16 @@ static const struct i2c_device_id aw88166_i2c_id[] = {
+@@ -1806,9 +1824,16 @@ static const struct i2c_device_id aw88166_i2c_id[] = {
  };
  MODULE_DEVICE_TABLE(i2c, aw88166_i2c_id);
  
@@ -73,6 +73,3 @@ index daee4de9e3b0..58571a50b5c0 100644
  	},
  	.probe = aw88166_i2c_probe,
  	.id_table = aw88166_i2c_id,
--- 
-2.52.0
-

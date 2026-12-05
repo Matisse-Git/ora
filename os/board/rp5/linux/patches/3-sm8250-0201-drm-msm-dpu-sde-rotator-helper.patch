@@ -2,6 +2,8 @@ From: sunshineinabox <aqemail@gmail.com>
 Date: Mon, 21 Sep 2026 09:14:02 -0700
 Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
 
+diff --git a/drivers/gpu/drm/msm/Makefile b/drivers/gpu/drm/msm/Makefile
+index d0c3a4c..4e8a326 100644
 --- a/drivers/gpu/drm/msm/Makefile
 +++ b/drivers/gpu/drm/msm/Makefile
 @@ -86,6 +86,7 @@ msm-display-$(CONFIG_DRM_MSM_DPU) += \
@@ -12,6 +14,8 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
  	disp/dpu1/dpu_hw_sspp.o \
  	disp/dpu1/dpu_hw_sspp_v13.o \
  	disp/dpu1/dpu_hw_dspp.o \
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.c
+index 590922c..dabd1b4 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.c
 @@ -55,7 +55,7 @@ static void _dpu_get_v_h_subsample_rate(
@@ -138,6 +142,8 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
  static void _dpu_format_populate_addrs_ubwc(struct drm_framebuffer *fb,
  					    struct dpu_hw_fmt_layout *layout)
  {
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.h
+index dc03f52..38e2999 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_formats.h
 @@ -38,4 +38,8 @@ int dpu_format_populate_plane_sizes(
@@ -149,6 +155,9 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
 +				    struct dpu_hw_fmt_layout *layout);
 +
  #endif /*_DPU_FORMATS_H */
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_rotator.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_rotator.c
+new file mode 100644
+index 0000000..3ea4982
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_rotator.c
 @@ -0,0 +1,887 @@
@@ -1039,6 +1048,9 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
 +		.suppress_bind_attrs = true,
 +	},
 +};
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_rotator.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_rotator.h
+new file mode 100644
+index 0000000..803953e
 --- /dev/null
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_rotator.h
 @@ -0,0 +1,87 @@
@@ -1129,6 +1141,8 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
 +extern struct platform_driver dpu_hw_rotator_driver;
 +
 +#endif
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+index d4ba0e2..0d37fe4 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 @@ -32,6 +32,7 @@
@@ -1139,7 +1153,7 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
  #include "dpu_kms.h"
  #include "dpu_plane.h"
  #include "dpu_vbif.h"
-@@ -1226,6 +1227,12 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
+@@ -1236,6 +1237,12 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
  
  	dpu_kms->hw_vbif = hw;
  
@@ -1152,7 +1166,7 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
  	/* TODO: use the same max_freq as in dpu_kms_hw_init */
  	max_core_clk_rate = dpu_kms_get_clk_rate(dpu_kms, "core");
  	if (!max_core_clk_rate) {
-@@ -1438,6 +1445,7 @@ static int __maybe_unused dpu_runtime_suspend(struct device *dev)
+@@ -1448,6 +1455,7 @@ static int __maybe_unused dpu_runtime_suspend(struct device *dev)
  	struct msm_drm_private *priv = platform_get_drvdata(pdev);
  	struct dpu_kms *dpu_kms = to_dpu_kms(priv->kms);
  
@@ -1160,7 +1174,7 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
  	clk_bulk_disable_unprepare(dpu_kms->num_clocks, dpu_kms->clocks);
  
  	for (i = 0; i < dpu_kms->num_paths; i++)
-@@ -1462,6 +1470,7 @@ static int __maybe_unused dpu_runtime_resume(struct device *dev)
+@@ -1472,6 +1480,7 @@ static int __maybe_unused dpu_runtime_resume(struct device *dev)
  		DPU_ERROR("clock enable failed rc:%d\n", rc);
  		return rc;
  	}
@@ -1168,7 +1182,7 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
  
  	dpu_vbif_init_memtypes(dpu_kms);
  
-@@ -1531,10 +1540,12 @@ static struct platform_driver dpu_driver = {
+@@ -1541,10 +1550,12 @@ static struct platform_driver dpu_driver = {
  
  void __init msm_dpu_register(void)
  {
@@ -1181,6 +1195,8 @@ Subject: [PATCH] drm/msm/dpu: add an SDE rotator helper
  	platform_driver_unregister(&dpu_driver);
 +	platform_driver_unregister(&dpu_hw_rotator_driver);
  }
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
+index e39831a..e48be7f 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.h
 @@ -62,6 +62,8 @@ struct dpu_kms {

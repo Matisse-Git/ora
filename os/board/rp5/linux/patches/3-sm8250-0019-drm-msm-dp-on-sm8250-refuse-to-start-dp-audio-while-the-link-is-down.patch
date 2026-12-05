@@ -38,6 +38,7 @@ Written here, never posted.
  3 files changed, 26 insertions(+)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_audio.c b/drivers/gpu/drm/msm/dp/dp_audio.c
+index df22294..393f776 100644
 --- a/drivers/gpu/drm/msm/dp/dp_audio.c
 +++ b/drivers/gpu/drm/msm/dp/dp_audio.c
 @@ -6,6 +6,7 @@
@@ -78,6 +79,7 @@ diff --git a/drivers/gpu/drm/msm/dp/dp_audio.c b/drivers/gpu/drm/msm/dp/dp_audio
  			 struct drm_connector *connector,
  			 struct hdmi_codec_daifmt *daifmt,
 diff --git a/drivers/gpu/drm/msm/dp/dp_audio.h b/drivers/gpu/drm/msm/dp/dp_audio.h
+index ce23428..4069551 100644
 --- a/drivers/gpu/drm/msm/dp/dp_audio.h
 +++ b/drivers/gpu/drm/msm/dp/dp_audio.h
 @@ -45,6 +45,8 @@ struct msm_dp_audio *msm_dp_audio_get(struct platform_device *pdev,
@@ -90,6 +92,7 @@ diff --git a/drivers/gpu/drm/msm/dp/dp_audio.h b/drivers/gpu/drm/msm/dp/dp_audio
  			 struct drm_connector *connector,
  			 struct hdmi_codec_daifmt *daifmt,
 diff --git a/drivers/gpu/drm/msm/dp/dp_drm.c b/drivers/gpu/drm/msm/dp/dp_drm.c
+index b659d22..6ffc959 100644
 --- a/drivers/gpu/drm/msm/dp/dp_drm.c
 +++ b/drivers/gpu/drm/msm/dp/dp_drm.c
 @@ -65,6 +65,7 @@ static const struct drm_bridge_funcs msm_dp_bridge_ops = {
@@ -100,6 +103,3 @@ diff --git a/drivers/gpu/drm/msm/dp/dp_drm.c b/drivers/gpu/drm/msm/dp/dp_drm.c
  	.dp_audio_prepare = msm_dp_audio_prepare,
  	.dp_audio_shutdown = msm_dp_audio_shutdown,
  };
--- 
-2.55.0
-

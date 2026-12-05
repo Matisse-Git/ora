@@ -16,9 +16,11 @@ Matches stock memory bandwith votes.
 Idle voted at higher bandwidth now may have negative effect
 on battery life. 
 
---- linux.orig/arch/arm64/boot/dts/qcom/sm8250.dtsi
-+++ linux/arch/arm64/boot/dts/qcom/sm8250.dtsi
-@@ -2939,6 +2939,9 @@
+diff --git a/arch/arm64/boot/dts/qcom/sm8250.dtsi b/arch/arm64/boot/dts/qcom/sm8250.dtsi
+index 05a369c..c9fc449 100644
+--- a/arch/arm64/boot/dts/qcom/sm8250.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250.dtsi
+@@ -2956,6 +2956,9 @@
  
  			iommus = <&adreno_smmu 0 0x401>;
  
@@ -28,11 +30,10 @@ on battery life.
  			operating-points-v2 = <&gpu_opp_table>;
  
  			qcom,gmu = <&gmu>;
-@@ -2955,47 +2958,125 @@
- 
+@@ -2973,46 +2976,124 @@
  			gpu_opp_table: opp-table {
  				compatible = "operating-points-v2";
-+
+ 
 +				opp-925000000 {
 +					opp-hz = /bits/ 64 <925000000>;
 +					opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
@@ -56,7 +57,7 @@ on battery life.
 +					qcom,opp-acd-level = <0x802b5ffd>;
 +					opp-peak-kBps = <8171875>;
 +				};
- 
++
 +				opp-800000000 {
 +					opp-hz = /bits/ 64 <800000000>;
 +					opp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
@@ -155,12 +156,12 @@ on battery life.
  				};
  			};
  		};
-@@ -3025,6 +3106,8 @@
- 			power-domain-names = "cx", "gx";
+@@ -3043,6 +3124,8 @@
  
  			iommus = <&adreno_smmu 5 0x400>;
-+
-+			qcom,qmp = <&aoss_qmp>;
  
++			qcom,qmp = <&aoss_qmp>;
++
  			operating-points-v2 = <&gmu_opp_table>;
  
+ 			status = "disabled";

@@ -22,7 +22,7 @@ Link: https://patch.msgid.link/20260724-adc-tm5-drop-iio-val-int-check-v1-1-0b85
  1 file changed, 3 deletions(-)
 
 diff --git a/drivers/thermal/qcom/qcom-spmi-adc-tm5.c b/drivers/thermal/qcom/qcom-spmi-adc-tm5.c
-index d7f2e6ca92c2c9f..d1b086737bcd289 100644
+index d7f2e6c..d1b0867 100644
 --- a/drivers/thermal/qcom/qcom-spmi-adc-tm5.c
 +++ b/drivers/thermal/qcom/qcom-spmi-adc-tm5.c
 @@ -369,9 +369,6 @@ static int adc_tm5_get_temp(struct thermal_zone_device *tz, int *temp)

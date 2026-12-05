@@ -1,8 +1,8 @@
 diff --git a/tools/perf/Makefile.config b/tools/perf/Makefile.config
-index 15fbba9f4ca8..9e7a378c6491 100644
+index 0ba307e..b8f472c 100644
 --- a/tools/perf/Makefile.config
 +++ b/tools/perf/Makefile.config
-@@ -1165,15 +1165,15 @@ ifndef NO_RUST
+@@ -1140,15 +1140,15 @@ ifndef NO_RUST
    endif
  
    ifneq ($(CROSS_COMPILE),)

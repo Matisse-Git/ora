@@ -15,6 +15,7 @@ Upstream-Status: Backport [https://lore.kernel.org/r/20260616151252.3599089-2-ku
  1 file changed, 1 insertion(+), 3 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_audio.c b/drivers/gpu/drm/msm/dp/dp_audio.c
+index 41018e8..df22294 100644
 --- a/drivers/gpu/drm/msm/dp/dp_audio.c
 +++ b/drivers/gpu/drm/msm/dp/dp_audio.c
 @@ -284,10 +284,8 @@ int msm_dp_audio_prepare(struct drm_bridge *bridge,

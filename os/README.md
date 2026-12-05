@@ -79,4 +79,5 @@ next). The firmware for Wi-Fi, Bluetooth and the DSPs is already on the card.
 
 The kernel pieces come from [ROCKNIX](https://github.com/ROCKNIX/distribution) at commit
 `c0ab3dc` (GPL-2.0). The `1-`, `2-` and `3-` prefixes on the patches keep ROCKNIX's order:
-mainline, then 7.2, then SM8250.
+mainline, then 7.2, then SM8250. They are refreshed to apply exactly to Linux 7.2, because Buildroot
+applies patches with no fuzz.

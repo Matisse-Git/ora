@@ -193,6 +193,3 @@ index 1a1db84..7586954 100644
  	},
  };
  module_mipi_dsi_driver(vtdr6130_driver);
--- 
-2.43.0
-

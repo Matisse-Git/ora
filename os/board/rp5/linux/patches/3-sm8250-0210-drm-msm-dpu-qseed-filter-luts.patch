@@ -9,9 +9,10 @@ to 4x, the qseed3lite limit, uses area filters that weight each source
 pixel by its overlap with the output pixel.
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
+index ab67cfd..d23e65a 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c
-@@ -468,6 +468,101 @@ module_param_array(dpu_de_adjust_b, int, NULL, 0644);
+@@ -475,6 +475,101 @@ module_param_array(dpu_de_adjust_b, int, NULL, 0644);
  static int dpu_de_adjust_c[DPU_MAX_DE_CURVES] = { 0, 0, -2 };
  module_param_array(dpu_de_adjust_c, int, NULL, 0644);
  
@@ -113,7 +114,7 @@ diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c b/drivers/gpu/drm/msm/dis
  static void _dpu_plane_setup_scaler3(struct dpu_hw_sspp *pipe_hw,
  		uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32_t dst_h,
  		struct dpu_hw_scaler3_cfg *scale_cfg,
-@@ -562,6 +657,19 @@ static void _dpu_plane_setup_scaler3(struct dpu_hw_sspp *pipe_hw,
+@@ -571,6 +666,19 @@ static void _dpu_plane_setup_scaler3(struct dpu_hw_sspp *pipe_hw,
  			scale_cfg->de.adjust_c[i] = clamp(dpu_de_adjust_c[i], -512, 511);
  		}
  	}

@@ -86,6 +86,8 @@ pub struct Gfx {
     pub alpha: f32,
     /// Fades everything to clear between these two y positions (a vertical mask).
     pub vmask: Option<(f32, f32)>,
+    /// Fades in from clear between these two y positions (the top edge of a scrolling list).
+    pub vmask_top: Option<(f32, f32)>,
     verts: Vec<sys::SDL_Vertex>,
     idx: Vec<i32>,
     path: Vec<(f32, f32)>,
@@ -102,6 +104,7 @@ impl Gfx {
             scale: 1.0,
             alpha: 1.0,
             vmask: None,
+            vmask_top: None,
             verts: Vec::new(),
             idx: Vec::new(),
             path: Vec::new(),
@@ -135,6 +138,9 @@ impl Gfx {
         let mut a = (c[3] * self.alpha).clamp(0.0, 1.0);
         if let Some((y0, y1)) = self.vmask {
             a *= (1.0 - (y - y0) / (y1 - y0)).clamp(0.0, 1.0);
+        }
+        if let Some((y0, y1)) = self.vmask_top {
+            a *= ((y - y0) / (y1 - y0)).clamp(0.0, 1.0);
         }
         sys::SDL_Vertex {
             position: sys::SDL_FPoint { x, y },
@@ -273,6 +279,35 @@ impl Gfx {
             &[-h, h],
             true,
             &|ri, _, _| if ri == 0 { c } else { with_a(c, 0.0) },
+            None,
+        );
+    }
+
+    /// Clips drawing to a rect in logical units, or stops clipping.
+    pub fn clip(&mut self, r: Option<(f32, f32, f32, f32)>) {
+        let rect = r.map(|(x, y, w, h)| {
+            sdl2::rect::Rect::new(x as i32, y as i32, w.max(1.0) as u32, h.max(1.0) as u32)
+        });
+        self.canvas.set_clip_rect(rect);
+    }
+
+    /// A rounded rect filled with a color that varies by y (a vertical gradient).
+    pub fn fill_rr_v(&mut self, s: RR, col: &dyn Fn(f32) -> Col) {
+        let h = self.hp();
+        let y0 = s.y;
+        let hh = s.h.max(1.0);
+        self.rr_mesh(
+            s,
+            &[-h, h],
+            true,
+            &|ri, _, y| {
+                let c = col(((y - y0) / hh).clamp(0.0, 1.0));
+                if ri == 0 {
+                    c
+                } else {
+                    with_a(c, 0.0)
+                }
+            },
             None,
         );
     }
@@ -430,5 +465,65 @@ impl Gfx {
             }
         }
         self.flush(None);
+    }
+
+    /// A stroked arc `w` wide on radius `r`, from `a0` degrees (0 is right, 90 is down)
+    /// over `sweep` degrees clockwise. Round caps unless it closes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn arc(&mut self, cx: f32, cy: f32, r: f32, w: f32, a0: f32, sweep: f32, c: Col) {
+        if c[3] <= 0.0 || sweep.abs() < 0.01 {
+            return;
+        }
+        let h = self.hp();
+        let full = sweep.abs() >= 359.9;
+        let per_turn = (r * self.scale * 0.8).clamp(32.0, 192.0);
+        let n = ((sweep.abs() / 360.0 * per_turn).ceil() as usize).max(2);
+        let radii = [
+            (r - w / 2.0 - h).max(0.0),
+            r - w / 2.0 + h,
+            r + w / 2.0 - h,
+            r + w / 2.0 + h,
+        ];
+        let base = self.verts.len() as i32;
+        for i in 0..=n {
+            let a = (a0 + sweep * i as f32 / n as f32).to_radians();
+            let (s, co) = a.sin_cos();
+            for (k, rr) in radii.iter().enumerate() {
+                let col = if k == 0 || k == 3 { with_a(c, 0.0) } else { c };
+                let v = self.vx(cx + rr * co, cy + rr * s, col, 0.0, 0.0);
+                self.verts.push(v);
+            }
+        }
+        for i in 0..n as i32 {
+            for k in 0..3 {
+                let a = base + i * 4 + k;
+                let (b, c2) = (a + 1, a + 4);
+                self.idx.extend_from_slice(&[a, b, c2, b, c2 + 1, c2]);
+            }
+        }
+        self.flush(None);
+        if !full {
+            for t in [a0, a0 + sweep] {
+                let a = t.to_radians();
+                let (px, py) = (cx + r * a.cos(), cy + r * a.sin());
+                self.fill_rr(RR::new(px - w / 2.0, py - w / 2.0, w, w, w / 2.0), c);
+            }
+        }
+    }
+
+    /// A bar filled from the left to `frac` of `track`, square at its right end, inside the
+    /// track's rounded corners.
+    pub fn bar_fill(&mut self, track: RR, frac: f32, c: Col) {
+        let fw = track.w * frac.clamp(0.0, 1.0);
+        if fw <= 0.5 {
+            return;
+        }
+        let r = track.r;
+        if fw >= 2.0 * r {
+            self.fill_rr(RR::new(track.x, track.y, 2.0 * r, track.h, r), c);
+            self.fill_rr(RR::new(track.x + r, track.y, fw - r, track.h, 0.0), c);
+        } else {
+            self.fill_rr(RR::new(track.x, track.y, fw, track.h, fw / 2.0), c);
+        }
     }
 }

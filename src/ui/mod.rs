@@ -1,12 +1,18 @@
 //! ora's screens. One `App` owns the renderer, the library and every screen's state;
 //! each screen adds its own `impl App` block in its file.
 
+mod cards;
 mod detail;
 mod home;
+mod keys;
 mod library;
+mod overlay;
+mod play;
+mod settings;
+mod splash;
 
 use crate::anim::{Fade, RectSpring, Spring, BOUNCE, SNAP};
-use crate::art::{ArtSpec, Icon};
+use crate::art::{ArtSpec, Icon, Kind as ArtKind};
 use crate::assets::Assets;
 use crate::gfx::{black, hex, white, Col, Gfx, H, RR, W};
 use crate::input::{Button, Press};
@@ -19,20 +25,33 @@ use std::time::{Duration, Instant};
 pub use detail::DetailState;
 pub use home::HomeState;
 pub use library::LibState;
+use overlay::Overlay;
+use play::PlayState;
+use settings::SettingsState;
+use splash::Splash;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     Home,
     Library,
     Detail,
+    Settings,
+    /// A running game. For now a stand-in: its art, full screen.
+    Game,
+    /// The quick menu over a paused game.
+    Quick,
 }
 
-/// Where the game detail was opened from, so B returns there.
+/// Where a screen was opened from, so B returns there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum From {
     Home,
     Library,
+    Quick,
 }
+
+/// The backdrop when there is no game to show: the deep blue of the default art.
+const DEFAULT_BACKDROP: ArtSpec = ArtSpec::new(ArtKind::Star);
 
 /// Lift springs for focusable things, keyed by an id each screen makes up.
 #[derive(Default)]
@@ -75,10 +94,16 @@ pub struct App {
     /// Battery saver: solid surfaces on true black, no blur.
     pub saver: bool,
     pub screen: Screen,
+    /// Set by Power → Turn off; the main loop exits.
+    pub quit: bool,
     now: Instant,
+    started: Instant,
     vis_home: Fade,
     vis_lib: Fade,
     vis_detail: Fade,
+    vis_settings: Fade,
+    vis_play: Fade,
+    vis_status: Fade,
     // Backdrop: the focused game's art, blurred. Cross-fades once focus rests.
     bd_cur: Option<ArtSpec>,
     bd_prev: Option<ArtSpec>,
@@ -96,7 +121,26 @@ pub struct App {
     home: HomeState,
     lib: LibState,
     detail: DetailState,
+    settings: SettingsState,
+    play: PlayState,
+    /// A sheet or dialog over the screen. Only one at a time.
+    ov: Option<Overlay>,
+    ov_open: bool,
+    ov_vis: Fade,
+    splash: Option<Splash>,
+    /// Asleep: the screen is black until any button.
+    sleeping: bool,
+    sleep_fade: Fade,
+    /// A made-up battery level (F4), for trying the low battery dialog.
+    battery_sim: Option<u8>,
+    /// The low battery dialog was closed; it won't come back this discharge.
+    battery_asked: bool,
+    /// Rescanning an empty library.
+    scan: Option<Instant>,
+    /// Multiplies the hint bar while a sheet covers the screen that drew it.
+    hint_k: f32,
     toast: Option<(String, Instant)>,
+    toast_prev: Option<String>,
     toast_fade: Fade,
     clock: String,
     battery: u8,
@@ -105,12 +149,16 @@ pub struct App {
 
 pub const HINT_H: f32 = 64.0;
 pub const EDGE: f32 = 96.0;
+pub const LR: &str = "LR";
 
 impl App {
-    pub fn new(g: Gfx, a: Assets) -> App {
+    pub fn new(g: Gfx, a: Assets, empty: bool) -> App {
         let now = Instant::now();
-        let m = Model::fake();
-        let first = m.games[m.recent[0]].art;
+        let m = if empty { Model::empty() } else { Model::fake() };
+        let first = m
+            .recent
+            .first()
+            .map_or(DEFAULT_BACKDROP, |&g| m.games[g].art);
         let mut app = App {
             g,
             t: Text::new(),
@@ -118,13 +166,20 @@ impl App {
             home: HomeState::new(),
             lib: LibState::new(),
             detail: DetailState::new(),
+            settings: SettingsState::new(&m),
+            play: PlayState::new(),
             m,
             saver: false,
             screen: Screen::Home,
+            quit: false,
             now,
-            vis_home: Fade::new(1.0, 180.0, 120.0),
+            started: now,
+            vis_home: Fade::new(0.0, 180.0, 120.0),
             vis_lib: Fade::new(0.0, 180.0, 120.0),
             vis_detail: Fade::new(0.0, 180.0, 120.0),
+            vis_settings: Fade::new(0.0, 180.0, 120.0),
+            vis_play: Fade::new(0.0, 180.0, 120.0),
+            vis_status: Fade::new(0.0, 180.0, 120.0),
             bd_cur: None,
             bd_prev: None,
             bd_want: Some(first),
@@ -137,14 +192,36 @@ impl App {
             bump_x: Spring::px(0.0, BOUNCE),
             bump_y: Spring::px(0.0, BOUNCE),
             lifts: Lifts::default(),
+            ov: None,
+            ov_open: false,
+            ov_vis: Fade::new(0.0, 180.0, 120.0),
+            splash: None,
+            sleeping: false,
+            sleep_fade: Fade::new(0.0, 300.0, 120.0),
+            battery_sim: None,
+            battery_asked: false,
+            scan: None,
+            hint_k: 1.0,
             toast: None,
-            toast_fade: Fade::new(0.0, 180.0, 120.0),
+            toast_prev: None,
+            toast_fade: Fade::new(0.0, 150.0, 180.0),
             clock: platform::clock(),
             battery: platform::battery(),
             last_poll: now,
         };
         app.home_enter(true);
+        app.splash_start();
         app
+    }
+
+    /// True once the boot splash has handed over to Home.
+    pub fn ready(&self) -> bool {
+        self.splash.is_none()
+    }
+
+    /// Seconds since ora started, for spinners.
+    fn secs(&self) -> f32 {
+        (self.now - self.started).as_secs_f32()
     }
 
     /// Something visible moved: restart the 150 ms rest timer.
@@ -169,6 +246,11 @@ impl App {
     }
 
     pub fn toast(&mut self, s: &str) {
+        // A new toast replaces the old one with a short cross-fade; they never stack.
+        if self.toast.is_some() && self.toast_fade.v > 0.0 {
+            self.toast_prev = self.toast.as_ref().map(|t| t.0.clone());
+            self.toast_fade = Fade::new(0.0, 120.0, 180.0);
+        }
         self.toast = Some((s.to_string(), self.now));
         self.toast_fade.set(true);
     }
@@ -178,14 +260,33 @@ impl App {
         self.vis_home.set(s == Screen::Home);
         self.vis_lib.set(s == Screen::Library);
         self.vis_detail.set(s == Screen::Detail);
+        self.vis_settings.set(s == Screen::Settings);
+        self.vis_play.set(matches!(s, Screen::Game | Screen::Quick));
+        if self.splash.is_none() {
+            self.vis_status.set(s != Screen::Game);
+        }
         self.ring_snap = true;
     }
 
     pub fn press(&mut self, p: Press) {
+        // Buttons do nothing during the splash and are not queued.
+        if self.splash.is_some() {
+            return;
+        }
+        if self.sleeping {
+            if !p.repeat {
+                self.sleeping = false;
+                self.sleep_fade.set(false);
+            }
+            return;
+        }
+        if self.ov_open {
+            self.overlay_press(p);
+            return;
+        }
         if p.b == Button::Home {
-            if self.screen != Screen::Home {
-                self.go(Screen::Home);
-                self.home_enter(false);
+            if !p.repeat {
+                self.home_button();
             }
             return;
         }
@@ -193,7 +294,46 @@ impl App {
             Screen::Home => self.home_press(p),
             Screen::Library => self.lib_press(p),
             Screen::Detail => self.detail_press(p),
+            Screen::Settings => self.settings_press(p),
+            Screen::Game => self.game_press(p),
+            Screen::Quick => self.quick_press(p),
         }
+    }
+
+    /// Home: the quick menu in a game, back to the game from its menu, else Home.
+    fn home_button(&mut self) {
+        if self.play.running() {
+            match self.screen {
+                Screen::Game => {
+                    // Home is ignored while loading and for 250 ms after.
+                    if self.play.can_menu(self.now) {
+                        self.quick_open();
+                    }
+                }
+                _ => self.quick_close(),
+            }
+            return;
+        }
+        if self.screen != Screen::Home {
+            self.go(Screen::Home);
+            self.home_enter(false);
+        }
+    }
+
+    /// Debug keys: F3 battery saver, F4 a 5% battery.
+    pub fn debug(&mut self, key: &str) {
+        match key {
+            "F3" => self.toggle_saver(),
+            "F4" => {
+                self.battery_sim = Some(if self.battery_sim.is_some() { 72 } else { 5 });
+                self.battery_asked = false;
+            }
+            _ => {}
+        }
+    }
+
+    fn battery_level(&self) -> u8 {
+        self.battery_sim.unwrap_or(self.battery)
     }
 
     /// Advances animations by `dt` seconds. Returns true while anything is still moving.
@@ -206,11 +346,24 @@ impl App {
             self.clock = platform::clock();
             self.battery = platform::battery();
         }
+        // At 5% the dialog asks once per discharge.
+        let level = self.battery_level();
+        if level > 5 {
+            self.battery_asked = false;
+        } else if !self.battery_asked && self.ov.is_none() && self.splash.is_none() {
+            self.battery_asked = true;
+            self.alert_open();
+        }
 
         match self.screen {
             Screen::Home => self.home_update(),
             Screen::Library => self.lib_update(),
             Screen::Detail => self.detail_update(),
+            Screen::Settings => self.settings_update(),
+            Screen::Game | Screen::Quick => self.play_update(),
+        }
+        if self.ov_open {
+            self.overlay_update();
         }
 
         // Backdrop cross-fade.
@@ -244,22 +397,42 @@ impl App {
         busy |= self.bump_x.step(dt);
         busy |= self.bump_y.step(dt);
         busy |= self.lifts.step(dt);
-        busy |= self.vis_home.step(dt);
-        busy |= self.vis_lib.step(dt);
-        busy |= self.vis_detail.step(dt);
+        for f in [
+            &mut self.vis_home,
+            &mut self.vis_lib,
+            &mut self.vis_detail,
+            &mut self.vis_settings,
+            &mut self.vis_play,
+            &mut self.vis_status,
+            &mut self.ov_vis,
+            &mut self.sleep_fade,
+        ] {
+            busy |= f.step(dt);
+        }
+        if !self.ov_open && self.ov_vis.v == 0.0 {
+            self.ov = None;
+        }
         busy |= self.home_step(dt);
         busy |= self.lib_step(dt);
         busy |= self.detail_step(dt);
+        busy |= self.settings_step(dt);
+        busy |= self.play_step(dt);
+        busy |= self.overlay_step(dt);
+        busy |= self.splash_step(dt);
 
         if let Some((_, at)) = &self.toast {
-            if self.now - *at > Duration::from_millis(2400) {
+            if self.now - *at > Duration::from_millis(2650) {
                 self.toast_fade.set(false);
             }
             busy = true;
         }
         busy |= self.toast_fade.step(dt);
+        if self.toast_fade.v >= 1.0 {
+            self.toast_prev = None;
+        }
         if self.toast_fade.v == 0.0 && self.toast_fade.target == 0.0 {
             self.toast = None;
+            self.toast_prev = None;
         }
         // Wait for art still decoding, and while the backdrop waits on the rest timer.
         busy || self.a.busy()
@@ -275,26 +448,44 @@ impl App {
         self.g.alpha = 1.0;
         self.draw_backdrop();
 
-        let (vh, vl, vd) = (
-            self.vis_home.eased(),
-            self.vis_lib.eased(),
-            self.vis_detail.eased(),
-        );
-        if vh > 0.0 {
-            self.g.alpha = vh;
-            self.home_draw();
+        let ov = self.ov_vis.eased();
+        let under = 1.0 - 0.6 * ov;
+        self.hint_k = 1.0 - ov;
+        let screens: [(f32, fn(&mut App)); 5] = [
+            (self.vis_home.eased(), App::home_draw),
+            (self.vis_lib.eased(), App::lib_draw),
+            (self.vis_detail.eased(), App::detail_draw),
+            (self.vis_play.eased(), App::play_draw),
+            (self.vis_settings.eased(), App::settings_draw),
+        ];
+        for (v, f) in screens {
+            if v > 0.0 {
+                self.g.alpha = v * under;
+                f(self);
+            }
         }
-        if vl > 0.0 {
-            self.g.alpha = vl;
-            self.lib_draw();
-        }
-        if vd > 0.0 {
-            self.g.alpha = vd;
-            self.detail_draw();
-        }
+        self.hint_k = 1.0;
         self.g.alpha = 1.0;
-        self.status();
+        self.play_draw_fly();
+        if ov > 0.0 {
+            self.g.alpha = ov;
+            self.overlay_draw();
+            self.g.alpha = 1.0;
+        }
+        let sv = self.vis_status.eased();
+        if sv > 0.0 {
+            self.g.alpha = sv;
+            self.status();
+            self.g.alpha = 1.0;
+        }
         self.draw_toast();
+        self.splash_draw();
+        let s = self.sleep_fade.eased();
+        if s > 0.0 {
+            self.g.alpha = 1.0;
+            self.g
+                .fill_rr(RR::new(-10.0, -10.0, W + 20.0, H + 20.0, 0.0), black(s));
+        }
         self.t.end_frame();
         self.a.end_frame();
         if present {
@@ -302,20 +493,33 @@ impl App {
         }
     }
 
+    /// How much of the backdrop shows: the splash blooms it, and a game hides it.
+    fn backdrop_k(&self) -> f32 {
+        let mut k = self.splash_bloom();
+        if self.play.game.is_some() {
+            k *= self.play.blur.eased();
+        }
+        k
+    }
+
     fn draw_backdrop(&mut self) {
         if self.saver {
+            return;
+        }
+        let k = self.backdrop_k();
+        if k <= 0.0 {
             return;
         }
         let mix = self.bd_mix.eased();
         if let Some(p) = self.bd_prev {
             if let Some(t) = self.a.backdrop_tex(p) {
-                self.g.tex_quad(t, 0.0, 0.0, W, H, white(1.0));
+                self.g.tex_quad(t, 0.0, 0.0, W, H, white(k));
             }
         }
         if let Some(c) = self.bd_cur {
             if let Some(t) = self.a.backdrop_tex(c) {
                 let a = if self.bd_prev.is_some() { mix } else { 1.0 };
-                self.g.tex_quad(t, 0.0, 0.0, W, H, white(a));
+                self.g.tex_quad(t, 0.0, 0.0, W, H, white(a * k));
             }
         }
     }
@@ -323,23 +527,30 @@ impl App {
     /// The blurred backdrop, clipped to `s`: what glass shows through.
     fn frost(&mut self, s: RR) {
         let uv = [s.x / W, s.y / H, (s.x + s.w) / W, (s.y + s.h) / H];
+        let uv = [
+            uv[0].clamp(0.0, 1.0),
+            uv[1].clamp(0.0, 1.0),
+            uv[2].clamp(0.0, 1.0),
+            uv[3].clamp(0.0, 1.0),
+        ];
         let mix = self.bd_mix.eased();
+        let k = self.backdrop_k();
         let mut drew = false;
         if let Some(p) = self.bd_prev {
             if let Some(t) = self.a.backdrop_tex(p) {
-                self.g.tex_rr(t, s, uv, white(1.0));
+                self.g.tex_rr(t, s, uv, white(k));
                 drew = true;
             }
         }
         if let Some(c) = self.bd_cur {
             if let Some(t) = self.a.backdrop_tex(c) {
                 let a = if self.bd_prev.is_some() { mix } else { 1.0 };
-                self.g.tex_rr(t, s, uv, white(a));
+                self.g.tex_rr(t, s, uv, white(a * k));
                 drew = true;
             }
         }
-        if !drew {
-            self.g.fill_rr(s, black(1.0));
+        if !drew || k < 1.0 {
+            self.g.fill_rr(s, black(if drew { 1.0 - k } else { 1.0 }));
         }
     }
 
@@ -379,7 +590,6 @@ impl App {
     }
 
     /// The dark glass of sheets and dialogs (Quick menu, low battery).
-    #[allow(dead_code)]
     pub fn sheet(&mut self, s: RR) {
         if self.saver {
             self.g.fill_rr(s, hex(0x17171A, 1.0));
@@ -410,40 +620,47 @@ impl App {
         self.g.tex_quad(tex, x, y, size, size, c);
     }
 
-    /// A white button glyph: a 40 circle, or a pill for two letters.
-    fn glyph(&mut self, x: f32, cy: f32, label: &str) -> f32 {
-        let tw = self.t.measure(label, text::GLYPH);
-        let w = if label.chars().count() > 1 {
-            (tw + 24.0).max(40.0)
+    fn glyph_w(&mut self, label: &str) -> f32 {
+        if label == LR {
+            64.0
+        } else if label.chars().count() > 1 {
+            (self.t.measure(label, text::GLYPH) + 24.0).max(40.0)
         } else {
             40.0
-        };
+        }
+    }
+
+    /// A white button glyph: a 40 circle, a pill for longer names, or ◀▶ for Left and Right.
+    fn glyph(&mut self, x: f32, cy: f32, label: &str) -> f32 {
+        let w = self.glyph_w(label);
         self.g
             .fill_rr(RR::new(x, cy - 20.0, w, 40.0, 20.0), white(0.88));
-        self.t.draw_center(
-            &mut self.g,
-            label,
-            text::GLYPH,
-            x + w / 2.0,
-            cy - 14.0,
-            black(1.0),
-        );
+        if label == LR {
+            self.icon(Icon::LeftRight, x + w / 2.0 - 20.0, cy - 20.0, 40.0, black(1.0));
+        } else {
+            self.t.draw_center(
+                &mut self.g,
+                label,
+                text::GLYPH,
+                x + w / 2.0,
+                cy - 14.0,
+                black(1.0),
+            );
+        }
         w
     }
 
     /// The hint bar, bottom right: glyph and label per hint, in order.
     pub fn hints(&mut self, items: &[(&str, &str)]) {
-        if items.is_empty() {
+        if items.is_empty() || self.hint_k <= 0.0 {
             return;
         }
+        let base = self.g.alpha;
+        self.g.alpha = base * self.hint_k;
         let mut widths = Vec::new();
         let mut total = 12.0 + 28.0;
         for (i, (g, l)) in items.iter().enumerate() {
-            let gw = if g.chars().count() > 1 {
-                (self.t.measure(g, text::GLYPH) + 24.0).max(40.0)
-            } else {
-                40.0
-            };
+            let gw = self.glyph_w(g);
             let lw = self.t.measure(l, text::CAPTION);
             widths.push(gw + 12.0 + lw);
             total += gw + 12.0 + lw + if i > 0 { 32.0 } else { 0.0 };
@@ -464,35 +681,41 @@ impl App {
             );
             x += widths[i] + 32.0;
         }
+        self.g.alpha = base;
     }
 
-    /// Wi-Fi, battery and clock in a glass pill at the top right.
+    fn wifi_on(&self) -> bool {
+        platform::wifi_connected() && self.settings.wifi_on()
+    }
+
+    /// Wi-Fi, battery and clock in a glass pill at the top right. The percentage shows
+    /// at 20% and below, or always with Battery percentage on.
     fn status(&mut self) {
         let clock = self.clock.clone();
+        let level = self.battery_level();
+        let pct = (level <= 20 || self.settings.battery_pct()).then(|| format!("{}%", level));
         let tw = self.t.measure(&clock, text::CLOCK);
-        let w = 28.0 + 32.0 + 20.0 + 44.0 + 20.0 + tw + 28.0;
+        let pw = pct
+            .as_ref()
+            .map_or(0.0, |p| self.t.measure(p, text::CLOCK) + 12.0);
+        let w = 28.0 + 32.0 + 20.0 + pw + 44.0 + 20.0 + tw + 28.0;
         let (x, y) = (W - EDGE - w, 40.0);
         self.glass(RR::new(x, y, w, 64.0, 32.0), false);
-        let wifi = if platform::wifi_connected() {
+        let wifi = if self.wifi_on() {
             Icon::Wifi
         } else {
             Icon::WifiOff
         };
         self.icon(wifi, x + 28.0, y + 16.0, 32.0, white(1.0));
-        let (bx, by) = (x + 80.0, y + 20.0);
-        let low = self.battery <= 10;
+        let low = level <= 10;
         let c = if low { hex(0xFF6A5C, 1.0) } else { white(1.0) };
-        self.g.stroke_rr(
-            RR::new(bx + 1.25, by + 1.25, 37.5, 21.5, 6.5),
-            -1.25,
-            1.25,
-            &|_, _| c,
-        );
-        self.g
-            .fill_rr(RR::new(bx + 40.5, by + 8.0, 2.5, 8.0, 1.25), c);
-        let fill = (self.battery as f32 * 0.305).max(3.0);
-        self.g
-            .fill_rr(RR::new(bx + 5.0, by + 5.0, fill, 14.0, 3.5), c);
+        let mut bx = x + 80.0;
+        if let Some(p) = &pct {
+            self.t.draw(&mut self.g, p, text::CLOCK, bx, y + 12.0, c);
+            bx += pw;
+        }
+        let by = y + 20.0;
+        self.battery_icon(bx, by, 1.0, level, c);
         self.t.draw(
             &mut self.g,
             &clock,
@@ -503,22 +726,56 @@ impl App {
         );
     }
 
+    /// The battery glyph, 44×24 at scale 1, filled to `level`.
+    fn battery_icon(&mut self, bx: f32, by: f32, k: f32, level: u8, c: Col) {
+        let s = |v: f32| v * k;
+        self.g.stroke_rr(
+            RR::new(bx + s(1.25), by + s(1.25), s(37.5), s(21.5), s(6.5)),
+            -s(1.25),
+            s(1.25),
+            &|_, _| c,
+        );
+        self.g
+            .fill_rr(RR::new(bx + s(40.5), by + s(8.0), s(2.5), s(8.0), s(1.25)), c);
+        let fill = (level as f32 * 0.305).max(3.0);
+        self.g.fill_rr(
+            RR::new(bx + s(5.0), by + s(5.0), s(fill), s(14.0), s(3.5).min(s(fill) / 2.0)),
+            c,
+        );
+    }
+
+    /// Toasts: glass, top center, in with a 12 px drop. Over a game the pill skips the blur.
     fn draw_toast(&mut self) {
         let Some((msg, _)) = self.toast.clone() else {
             return;
         };
         let e = self.toast_fade.eased();
-        if e <= 0.0 {
+        if let Some(prev) = self.toast_prev.clone() {
+            self.toast_pill(&prev, 1.0 - e, 0.0);
+        }
+        if e > 0.0 {
+            let drop = if self.toast_prev.is_some() { 0.0 } else { 12.0 * (1.0 - e) };
+            self.toast_pill(&msg, e, drop);
+        }
+    }
+
+    fn toast_pill(&mut self, msg: &str, a: f32, drop: f32) {
+        if a <= 0.0 {
             return;
         }
-        let tw = self.t.measure(&msg, text::LABEL);
+        let tw = self.t.measure(msg, text::LABEL);
         let w = tw + 64.0;
-        let y = 40.0 - 16.0 * (1.0 - e);
-        self.g.alpha = e;
-        self.glass(RR::new((W - w) / 2.0, y, w, 64.0, 32.0), false);
+        let y = 40.0 - drop;
+        self.g.alpha = a;
+        let r = RR::new((W - w) / 2.0, y, w, 64.0, 32.0);
+        if self.screen == Screen::Game {
+            self.g.fill_rr(r, black(0.55));
+        } else {
+            self.glass(r, false);
+        }
         self.t.draw(
             &mut self.g,
-            &msg,
+            msg,
             text::LABEL,
             (W - tw) / 2.0,
             y + 12.0,
@@ -527,8 +784,16 @@ impl App {
         self.g.alpha = 1.0;
     }
 
-    /// Draws the ring at its glide position, nudged by any bump.
+    /// Draws the ring at its glide position, nudged by any bump. Screens under a sheet
+    /// leave it to the sheet, and the splash draws its own.
     fn draw_ring(&mut self) {
+        if self.ov_open || self.splash.is_some() {
+            return;
+        }
+        self.draw_ring_now();
+    }
+
+    fn draw_ring_now(&mut self) {
         if self.ring_target.is_none() {
             return;
         }
@@ -543,6 +808,12 @@ impl App {
         } else {
             "Battery saver off"
         });
+    }
+
+    /// Sleep: the screen fades to black and any button wakes it.
+    fn sleep(&mut self) {
+        self.sleeping = true;
+        self.sleep_fade.set(true);
     }
 }
 

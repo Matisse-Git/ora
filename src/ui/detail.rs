@@ -73,17 +73,21 @@ impl App {
             }
             Button::A if !p.repeat => match acts[f] {
                 Action::Resume | Action::StartOver | Action::Play => {
-                    self.toast("Games can’t start yet")
+                    let g = self.detail.game;
+                    self.play_launch(g, RR::new(480.0, 0.0, 1440.0, 1080.0, 0.0), Screen::Detail);
                 }
                 Action::Favorite => {
                     let g = self.detail.game;
                     self.m.games[g].fav = !self.m.games[g].fav;
                 }
-                Action::More => self.toast("More options arrive in the next build"),
+                Action::More => {
+                    let g = self.detail.game;
+                    self.game_sheet(g);
+                }
             },
             Button::B if !p.repeat => match self.detail.from {
                 From::Library => self.go(Screen::Library),
-                From::Home => {
+                From::Home | From::Quick => {
                     self.go(Screen::Home);
                     self.home_enter(false);
                 }

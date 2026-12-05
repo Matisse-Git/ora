@@ -226,12 +226,27 @@ impl App {
                 let g = self.lib.games[f];
                 self.detail_open(g, From::Library);
             }
+            Button::X if !p.repeat => self.lib_sheet(),
             Button::B if !p.repeat => {
                 let s = self.lib.shelf;
                 self.back_to_home_from_lib(s);
             }
             _ => {}
         }
+    }
+
+    /// The shelf again after its sort or filter changed, keeping focus on the same game.
+    pub(super) fn lib_reload(&mut self) {
+        let keep = self.lib.games.get(self.lib.focus).copied();
+        self.lib_load(self.lib.shelf);
+        if let Some(i) = keep.and_then(|g| self.lib.games.iter().position(|&x| x == g)) {
+            self.lib_focus(i);
+            let py = self.lib_pitch().1;
+            self.lib.scroll.jump(self.lib.top as f32 * py);
+        } else {
+            self.lib_focus(0);
+        }
+        self.ring_snap = true;
     }
 
     /// L1 / R1: the next console in Home's order that has games.
@@ -448,18 +463,12 @@ impl App {
             let fav = self.m.games[self.lib.games[self.lib.focus]].fav;
             self.hints(&[
                 ("Y", if fav { "Unfavorite" } else { "Favorite" }),
+                ("X", "Options"),
                 ("B", "Back"),
                 ("A", "Open"),
             ]);
         } else {
-            self.hints(&[("B", "Back")]);
+            self.hints(&[("X", "Options"), ("B", "Back")]);
         }
-    }
-
-    fn chip(&mut self, x: f32, cy: f32, label: &str, w: f32) {
-        self.g
-            .fill_rr(RR::new(x, cy - 20.0, w, 40.0, 20.0), white(0.14));
-        self.t
-            .draw_center(&mut self.g, label, CHIP, x + w / 2.0, cy - 20.0, white(0.8));
     }
 }

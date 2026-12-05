@@ -3,11 +3,13 @@
 //! On Windows it runs in a window scaled from 1920×1080 (F11 for fullscreen).
 //! On the handheld it runs full screen on KMS/DRM.
 //!
-//! Debug keys: F3 battery saver, F11 fullscreen.
+//! Debug keys: F3 battery saver, F4 a 5% battery, F11 fullscreen. `--empty` starts with an
+//! empty library.
 //!
 //! For screenshots without a person at the keys:
-//! `ora --1x --press Down,Right,A --shot out.png` presses each button 300 ms apart,
-//! waits for everything to settle, saves the frame and quits.
+//! `ora --1x --press Down,Right,A --shot out.png` presses each button 300 ms apart once
+//! the splash is done, waits for everything to settle, saves the frame and quits.
+//! `--at 900` saves the frame that many milliseconds after the last press instead.
 
 mod anim;
 mod art;
@@ -48,8 +50,10 @@ fn main() -> Result<(), String> {
             .cloned()
     };
     let shot = arg("--shot");
-    let mut script: Vec<input::Button> = arg("--press")
-        .map(|s| s.split(',').filter_map(parse_button).collect())
+    let at = arg("--at").and_then(|s| s.parse::<u64>().ok());
+    let empty = args.iter().any(|a| a == "--empty");
+    let mut script: Vec<Step> = arg("--press")
+        .map(|s| s.split(',').filter_map(parse_step).collect())
         .unwrap_or_default();
     script.reverse();
 
@@ -78,14 +82,15 @@ fn main() -> Result<(), String> {
 
     let g = gfx::Gfx::new(canvas);
     let assets = assets::Assets::new(assets_root());
-    let mut app = ui::App::new(g, assets);
+    let mut app = ui::App::new(g, assets, empty);
     let mut input = input::Input::new(gc);
     let mut events = sdl.event_pump()?;
     let mut presses = Vec::new();
     let mut last = Instant::now();
     let mut busy = true;
     let start = Instant::now();
-    let mut next_scripted = start + Duration::from_millis(900);
+    let mut next_scripted: Option<Instant> = None;
+    let mut last_step = start;
     let mut settled_at: Option<Instant> = None;
     let fps = std::env::var("ORA_FPS").is_ok();
     let (mut frames, mut work, mut worst, mut since) =
@@ -124,10 +129,10 @@ fn main() -> Result<(), String> {
                     let _ = win.set_fullscreen(next);
                 }
                 Event::KeyDown {
-                    keycode: Some(Keycode::F3),
+                    keycode: Some(k @ (Keycode::F3 | Keycode::F4)),
                     repeat: false,
                     ..
-                } => app.toggle_saver(),
+                } => app.debug(if *k == Keycode::F3 { "F3" } else { "F4" }),
                 Event::Window {
                     win_event: WindowEvent::SizeChanged(..) | WindowEvent::Resized(..),
                     ..
@@ -136,10 +141,17 @@ fn main() -> Result<(), String> {
             }
         }
         input.tick(now, &mut presses);
-        if shot.is_some() && now >= next_scripted {
-            if let Some(b) = script.pop() {
-                presses.push(input::Press { b, repeat: false });
-                next_scripted = now + Duration::from_millis(300);
+        // Scripted presses start 300 ms after the splash and run 300 ms apart.
+        if shot.is_some() && app.ready() {
+            let due = *next_scripted.get_or_insert(now + Duration::from_millis(300));
+            if now >= due && !script.is_empty() {
+                match script.pop() {
+                    Some(Step::Press(b)) => presses.push(input::Press { b, repeat: false }),
+                    Some(Step::Debug(k)) => app.debug(&k),
+                    None => {}
+                }
+                last_step = now;
+                next_scripted = Some(now + Duration::from_millis(300));
             }
         }
         for p in presses.drain(..) {
@@ -165,8 +177,36 @@ fn main() -> Result<(), String> {
                 (frames, work, worst, since) = (0, Duration::ZERO, Duration::ZERO, Instant::now());
             }
         }
+        if app.quit {
+            break 'run;
+        }
+        // Never hang a scripted run: save whatever is on screen after 30 s.
         if let Some(path) = &shot {
-            if script.is_empty() && now >= next_scripted {
+            if now - start > Duration::from_secs(30) {
+                app.draw(false);
+                save_shot(&app.g, path)?;
+                break 'run;
+            }
+        }
+        if let (Some(path), Some(ms)) = (&shot, at) {
+            // A timed shot: that long after the last press (or after start, with none).
+            let from = if script.is_empty() && next_scripted.is_some() {
+                Some(last_step)
+            } else if arg("--press").is_none() {
+                Some(start)
+            } else {
+                None
+            };
+            if from.is_some_and(|t| now - t >= Duration::from_millis(ms)) {
+                app.draw(false);
+                save_shot(&app.g, path)?;
+                break 'run;
+            }
+            busy = true;
+            continue;
+        }
+        if let Some(path) = &shot {
+            if script.is_empty() && next_scripted.is_some_and(|t| now >= t) {
                 let quiet = !busy;
                 match (quiet, settled_at) {
                     (true, None) => settled_at = Some(now),
@@ -186,6 +226,23 @@ fn main() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+enum Step {
+    Press(input::Button),
+    Debug(String),
+}
+
+fn parse_step(s: &str) -> Option<Step> {
+    let s = s.trim();
+    // W waits one step (300 ms).
+    if s == "W" {
+        return Some(Step::Debug(s.to_string()));
+    }
+    if s.starts_with('F') && s.len() > 1 && s[1..].chars().all(|c| c.is_ascii_digit()) {
+        return Some(Step::Debug(s.to_string()));
+    }
+    parse_button(s).map(Step::Press)
 }
 
 fn parse_button(s: &str) -> Option<input::Button> {

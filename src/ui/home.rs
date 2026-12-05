@@ -1,12 +1,13 @@
 //! Home: hero art and title, the Continue row, and the console row.
 
-use super::{row_scroll, App, From, Screen, EDGE};
-use crate::anim::{Spring, GLIDE, SNAP};
+use super::{row_scroll, App, From, Screen, DEFAULT_BACKDROP, EDGE};
+use crate::anim::{Fade, Spring, GLIDE, SNAP};
 use crate::art::Icon;
 use crate::gfx::{black, hex, white, RR, W};
 use crate::input::{Button, Press};
-use crate::model::Shelf;
-use crate::text;
+use crate::model::{Model, Shelf};
+use crate::text::{self, Style};
+use std::time::Duration;
 
 const TOP_Y: f32 = 40.0;
 const CONT_Y: f32 = 470.0;
@@ -55,6 +56,20 @@ impl HomeState {
         }
     }
 }
+
+const EMPTY: RR = RR {
+    x: 580.0,
+    y: 258.0,
+    w: 760.0,
+    h: 564.0,
+    r: 40.0,
+};
+const BTN: Style = Style {
+    size: 30.0,
+    line: 40.0,
+    weight: 800,
+    track: 0.0,
+};
 
 fn top_rect(i: usize) -> RR {
     RR::new(EDGE + i as f32 * 80.0, TOP_Y, 64.0, 64.0, 32.0)
@@ -120,6 +135,10 @@ impl App {
     }
 
     pub(super) fn home_press(&mut self, p: Press) {
+        if self.m.games.is_empty() {
+            self.empty_press(p);
+            return;
+        }
         let h = &self.home;
         let (band, i) = (h.band, h.idx[h.band]);
         match p.b {
@@ -174,9 +193,13 @@ impl App {
                 self.home_scroll();
             }
             Button::A if !p.repeat => match band {
-                0 if i == 0 => self.toast("Settings arrive in the next build"),
-                0 => self.toast("Power options arrive in the next build"),
-                1 => self.toast("Games can’t start yet"),
+                0 if i == 0 => self.settings_open(From::Home),
+                0 => self.power_sheet(),
+                1 => {
+                    let g = self.m.recent[i];
+                    let r = self.home_rect(1, i, false).scaled(1.0 + LIFT);
+                    self.play_launch(g, r, Screen::Home);
+                }
                 _ => {
                     let shelf = self.m.shelves()[i];
                     self.lib_open(shelf);
@@ -211,6 +234,10 @@ impl App {
     }
 
     pub(super) fn home_update(&mut self) {
+        if self.m.games.is_empty() {
+            self.empty_update();
+            return;
+        }
         let (band, i) = (self.home.band, self.home.idx[self.home.band]);
         let id = (band as u32 + 1) * 100 + i as u32;
         self.lifts.focus(Some(id));
@@ -233,6 +260,7 @@ impl App {
 
     pub(super) fn home_step(&mut self, dt: f32) -> bool {
         let rested = self.rested();
+        let scanning = self.scan.is_some();
         let h = &mut self.home;
         let mut busy = h.cont_scroll.step(dt);
         busy |= h.cons_scroll.step(dt);
@@ -254,10 +282,14 @@ impl App {
             h.hero_a = (h.hero_a + dt * 1000.0 / 180.0).min(1.0);
             busy = true;
         }
-        busy
+        busy || scanning
     }
 
     pub(super) fn home_draw(&mut self) {
+        if self.m.games.is_empty() {
+            self.empty_draw();
+            return;
+        }
         let now = self.now;
         let base = self.g.alpha;
         let ha = self.home.hero_a * self.home.hero_a * (3.0 - 2.0 * self.home.hero_a);
@@ -392,7 +424,7 @@ impl App {
 
         self.draw_ring();
         let hints: &[(&str, &str)] = match self.home.band {
-            1 => &[("X", "Options"), ("A", "Resume")],
+            1 => &[("X", "Details"), ("A", "Resume")],
             _ => &[("A", "Open")],
         };
         self.hints(hints);
@@ -432,6 +464,175 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Focus on the first Continue card, scrolled home; returns where its ring goes.
+    pub(super) fn home_first_card(&mut self) -> RR {
+        self.home.band = 1;
+        self.home.idx[1] = 0;
+        self.home.seen[1] = true;
+        self.home.cont_scroll.jump(0.0);
+        self.home.hero_want = None;
+        card_rect(0, 0.0).scaled(1.0 + LIFT)
+    }
+
+    fn rescan_rect(&mut self) -> RR {
+        let label = self.rescan_label();
+        let w = self.t.measure(&label, BTN) + 96.0 + if self.scan.is_some() { 52.0 } else { 0.0 };
+        RR::new(EMPTY.cx() - w / 2.0, EMPTY.y + 424.0, w, 76.0, 38.0)
+    }
+
+    fn rescan_label(&self) -> String {
+        match self.scan {
+            Some(t) => {
+                let n = ((self.now - t).as_secs_f32() * 140.0).min(214.0) as u32;
+                format!("Scanning · {} files", n)
+            }
+            None => "Rescan".to_string(),
+        }
+    }
+
+    /// No games: Settings and Power, and one card with Rescan. Up reaches the top bar.
+    fn empty_press(&mut self, p: Press) {
+        let h = &mut self.home;
+        let band = h.band.min(1);
+        match p.b {
+            Button::Up if band == 1 => h.band = 0,
+            Button::Down if band == 0 => h.band = 1,
+            Button::Left if band == 0 && h.idx[0] > 0 => h.idx[0] -= 1,
+            Button::Right if band == 0 && h.idx[0] < 1 => h.idx[0] += 1,
+            Button::Up | Button::Down | Button::Left | Button::Right => {
+                if !p.repeat {
+                    self.bump(p.b);
+                }
+            }
+            Button::A if !p.repeat => match (band, h.idx[0]) {
+                (0, 0) => self.settings_open(From::Home),
+                (0, _) => self.power_sheet(),
+                _ => {
+                    if self.scan.is_none() {
+                        self.scan = Some(self.now);
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    fn empty_update(&mut self) {
+        self.bd_want = Some(DEFAULT_BACKDROP);
+        // The scan takes a moment, then the library is there.
+        if let Some(t) = self.scan {
+            if self.now - t > Duration::from_millis(1800) {
+                self.scan = None;
+                self.m = Model::fake();
+                let n = self.m.games.len();
+                let first = self
+                    .m
+                    .shelves()
+                    .iter()
+                    .position(|s| matches!(s, Shelf::Console(_)))
+                    .unwrap_or(0);
+                self.home = HomeState::new();
+                self.home_enter_shelf(first);
+                self.vis_home = Fade::new(0.0, 180.0, 120.0);
+                self.vis_home.set(true);
+                self.toast(&format!("{} games", n));
+                return;
+            }
+        }
+        let band = self.home.band.min(1);
+        self.home.band = band;
+        let r = if band == 0 {
+            top_rect(self.home.idx[0]).scaled(1.0 + LIFT)
+        } else {
+            self.rescan_rect().scaled(1.04)
+        };
+        let id = if band == 0 {
+            100 + self.home.idx[0] as u32
+        } else {
+            700
+        };
+        self.lifts.focus(Some(id));
+        self.ring_target = Some(r);
+    }
+
+    fn empty_draw(&mut self) {
+        for i in 0..2 {
+            let on = self.home.band == 0 && self.home.idx[0] == i;
+            let lift = 1.0 + LIFT * self.lifts.get(100 + i as u32);
+            let mut r = top_rect(i).scaled(lift);
+            if on {
+                r = r.moved(self.bump_x.x, self.bump_y.x);
+            }
+            self.glass(r, on);
+            let ic = if i == 0 { Icon::Settings } else { Icon::Power };
+            let s = 32.0 * lift;
+            self.icon(ic, r.cx() - s / 2.0, r.cy() - s / 2.0, s, white(1.0));
+        }
+        self.glass(EMPTY, false);
+        self.icon(
+            Icon::Cartridge,
+            EMPTY.cx() - 56.0,
+            EMPTY.y + 64.0,
+            112.0,
+            white(0.6),
+        );
+        self.t.draw_center(
+            &mut self.g,
+            "No games yet",
+            text::TITLE_M,
+            EMPTY.cx(),
+            EMPTY.y + 212.0,
+            white(1.0),
+        );
+        let lines = self.t.wrap(
+            "Add games to the roms folder on your microSD card.",
+            text::BODY,
+            EMPTY.w - 128.0,
+            2,
+        );
+        for (k, l) in lines.iter().enumerate() {
+            self.t.draw_center(
+                &mut self.g,
+                l,
+                text::BODY,
+                EMPTY.cx(),
+                EMPTY.y + 284.0 + k as f32 * 46.0,
+                white(0.72),
+            );
+        }
+        let on = self.home.band == 1;
+        let lift = 1.0 + 0.04 * self.lifts.get(700);
+        let mut b = self.rescan_rect().scaled(lift);
+        if on {
+            b = b.moved(self.bump_x.x, self.bump_y.x);
+        }
+        self.g.fill_rr(b, white(1.0));
+        let label = self.rescan_label();
+        if self.scan.is_some() {
+            let lw = self.t.measure(&label, BTN);
+            let x0 = b.cx() - (36.0 + 16.0 + lw) / 2.0;
+            let s = self.secs();
+            self.g.arc(x0 + 18.0, b.cy(), 15.0, 4.0, 0.0, 360.0, black(0.15));
+            self.g.arc(
+                x0 + 18.0,
+                b.cy(),
+                15.0,
+                4.0,
+                -90.0 + (s / 0.9).fract() * 360.0,
+                90.0,
+                black(1.0),
+            );
+            self.t
+                .draw(&mut self.g, &label, BTN, x0 + 52.0, b.cy() - 20.0, black(1.0));
+        } else {
+            self.t
+                .draw_center(&mut self.g, &label, BTN, b.cx(), b.cy() - 20.0, black(1.0));
+        }
+        self.draw_ring();
+        let a = if self.home.band == 0 { "Open" } else { "Rescan" };
+        self.hints(&[("A", a)]);
     }
 
     pub(super) fn back_to_home_from_lib(&mut self, shelf: usize) {

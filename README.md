@@ -38,7 +38,10 @@ These keys are for development only:
 | Key | Action |
 |---|---|
 | F3 | Battery saver: solid surfaces on black, no blur |
+| F4 | A 5% battery, which brings up the low battery alert; again to charge |
 | F11 | Fullscreen |
+
+Pass `--empty` to start with no games, to see the empty library.
 
 `ORA_FPS=1` prints frame times each second.
 
@@ -48,8 +51,12 @@ These keys are for development only:
 cargo run --release -- --1x --press Down,Right,A --shot out/library.png
 ```
 
-This presses each button 300 ms apart, waits for every animation to settle, saves the frame and
-quits.
+This waits for the boot splash, presses each button 300 ms apart, waits for every animation to
+settle, saves the frame and quits.
+
+- `W` in the list waits one step, and `F3` / `F4` press those debug keys.
+- `--at 900` saves the frame 900 ms after the last press instead of waiting for things to
+  settle. Without `--press`, it counts from start, which is how to catch the splash midway.
 
 ## What works
 
@@ -65,8 +72,27 @@ quits.
 - **Game detail**
   - Art on the right and a glass panel.
   - Resume, Start over or Play, then Favorite and More.
+- **Boot splash**
+  - The ring draws itself, the wordmark rises, the backdrop blooms, and the ring becomes
+    Home's focus ring.
+- **Settings**
+  - Display, Sound, Wi-Fi, Controls, Storage and System on L1 / R1, with a sliding tab pill.
+  - Sliders, choices, switches, the theme picker, links and actions with a spinner.
+  - Wi-Fi networks, and the password keyboard: A types, B deletes, X changes case, Y shows the
+    password, Start joins. Eight characters or more join; anything shorter is a wrong password.
+- **Playing (a stand-in game)**
+  - The art grows into the game's frame, loads with a spinner, then runs as a moving picture.
+  - Home opens the Quick menu: Resume, Save, Load, Volume, Brightness, Screen, Settings, Quit.
+  - Save and Load show eight slots with screenshots; a used slot asks for A again.
+  - Quit flies the frame back into Home's first Continue card.
+- **Sheets**
+  - Library X: sort, favorites only, hide from Home.
+  - Detail More: load state, disc, core, hide and delete.
+  - Power: sleep, restart, turn off.
+- **Small states**
+  - Low battery alert at 5%, the empty library with Rescan, loading, sleep and toasts.
 - **Everywhere**
-  - The status pill, hint bar and toasts.
+  - The status pill (with the battery percentage when low or turned on), hint bar and toasts.
   - One focus ring that glides between items on the v4 springs.
   - Battery saver.
 
@@ -78,10 +104,11 @@ The library is made up: 422 generated games across seven consoles, with art pain
 
 ## Not yet
 
-- **Next screens:** Settings, the Quick menu, the boot splash, and the low battery and empty
-  states.
+- **Interface:** the light theme, the dim and sleep timers, button maps and the button test,
+  and the pages behind Settings links. Hide, delete, change disc and change core only show a
+  toast.
 - **Device:** the Buildroot image, kernel patches and device tree, and the cloud build.
-- **Games:** starting them at all; that comes with libretro.
+- **Games:** the game is a stand-in picture; real games come with libretro.
 
 ## Art
 
@@ -102,4 +129,4 @@ The library is made up: 422 generated games across seven consoles, with art pain
 | `src/anim.rs` | Springs and fades |
 | `src/input.rs` | Buttons from a keyboard or controller, and D-pad repeat |
 | `src/model.rs` | The library |
-| `src/ui/` | Home, Library and game detail |
+| `src/ui/` | The screens: `splash`, `home`, `library`, `detail`, `settings`, `keys` (the Wi-Fi keyboard), `play` (the game and Quick menu), `overlay` (sheets and the low battery alert) and `cards` (the settings cards they share) |

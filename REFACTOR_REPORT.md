@@ -355,3 +355,22 @@ The five removed patches touch no file any later patch touches, so the rest stil
 the same order.
 
 Checked: CI image build on the branch with Batches 9 and 10 (below).
+
+### Batch 12 — Package trims: findings so far (nothing changed yet)
+
+- **P-10 util-linux: dropped.** On the first boot, `S20storage` formats the ORA partition
+  when `blkid` doesn't report a `TYPE=`. Without util-linux, BusyBox's `blkid` answers, and
+  whether it recognises exFAT depends on its build options. If it doesn't, a card full of
+  games could be reformatted. ~2 MB isn't worth that.
+- **P-12 tz list: dropped.** Buildroot limits tzdata by region file, and ora's 46 zones span
+  every inhabited continent. Pruning zone by zone needs a second copy of the zone list
+  outside `ZONES`, the kind of duplicate Batch 3 just removed.
+- **P-11 ffmpeg: planned, not done.** Keep every decoder, demuxer, parser and filter, so any
+  clip that plays now still plays. Limit encoders to `rawvideo pcm_s16le`, muxers to
+  `rawvideo s16le` and protocols to `file pipe`, and turn off input/output devices. ora only
+  ever writes raw frames and raw PCM to a pipe (`video.rs`). Before merging it needs a CI
+  check that runs the built Arm `ffmpeg` under qemu with ora's exact arguments on a test
+  MP4 and PNG.
+- **eudev hwdb text (9 MB in Batch 0):** probably never in the image. Buildroot normally
+  compiles `hwdb.bin` and deletes `hwdb.d` when it builds the root filesystem, and the size
+  stats are taken before that step. Confirm by listing the squashfs before doing anything.

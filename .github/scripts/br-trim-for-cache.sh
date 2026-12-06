@@ -16,6 +16,11 @@ for d in "$OUT"/build/*/; do
 	linux-firmware-*)
 		find "$d" -mindepth 1 -maxdepth 1 ! -name '.*' \
 			! -name qcom ! -name ath11k ! -name qca -exec rm -rf {} + ;;
+	# Finishing the target asks the kernel tree for its version (to index the modules), so
+	# it stays, without its objects.
+	linux-[0-9]*)
+		find "$d" -type f \( -name '*.o' -o -name '*.ko' -o -name '*.a' -o -name '.*.cmd' \) \
+			-delete ;;
 	*)
 		find "$d" -mindepth 1 -maxdepth 1 ! -name '.*' -exec rm -rf {} + ;;
 	esac

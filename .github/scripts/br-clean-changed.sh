@@ -28,6 +28,10 @@ echo "Cached output is from $OLD."
 find "$BR" os -exec touch -h -d 2000-01-01 {} +
 
 clean=()
+# An output cached before the kernel tree was kept (br-trim-for-cache.sh) can't finish.
+for d in "$OUT"/build/linux-[0-9]*/; do
+	[ -f "$d/Makefile" ] || clean+=(linux)
+done
 for f in $CHANGED; do
 	case "$f" in
 	os/package/*/*) clean+=("$(cut -d/ -f3 <<<"$f")") ;;

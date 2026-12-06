@@ -11,9 +11,9 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
-| Rust, UI (`src/ui`) | 10,211 lines | 10,199 | −12 |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,163 | −48 |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,219 | +67 (the table spells out every field per console; 19 lines are its new test) |
-| Unit tests | 15 | 16 | +1 |
+| Unit tests | 15 | 17 | +2 |
 | Inputs from power to game | 2 | 2 | — |
 | Boot to Home, idle RAM/CPU | not measured | logged from Batch 0 on; needs a boot on the RP5 | — |
 

@@ -79,6 +79,7 @@ Risk: none to features. Hardware check: read the new log lines.
 | U2 | **Settings regroup** | the new tab set (Display & Sound, Wi-Fi, Bluetooth, Power, Controls, Games, System), Videos sheet, Date and time sheet, About sheet; renames (Dim screen after, Sleep after, Refresh library, Forget network/device, ScreenScraper login/developer key) | every U-id in the mapping reachable at its new path, checked by script |
 | U3 | **Remembered and re-homed** | B-02 screen mode saved; B-06 Reduce transparency row; B-03 Saves (placement per your answer) | conf round trip; screenshots |
 | U4 | **Quick menu Performance** (if approved, after a v4 design pass) | Performance tile | screenshots; profile applied |
+| U5 | **Continue box art** (your request, 2026-12-06) | B-09: box art on every Continue card; the focused card's newest save screenshot fades in after 1 s | timed screenshots at 0.3, 0.9, 2 s; move and rest again |
 
 UI batches don't change `ora.conf` keys except adding `screen_mode` and `reduce_transparency`,
 so a card keeps its settings across the change and back.
@@ -96,6 +97,6 @@ Recorded so they aren't lost; each would be its own proposal.
 
 ## 5. Order and stop points
 
-Batch 0 → 1 → 2 → 3 → U1 → 4 → 5 → U2 → U3 → 6 → 7* → 8 → 9* → 10* → 11* → 12* → 13* → U4*.
+Batch 0 → 1 → 2 → 3 → U1 → U5 → 4 → 5 → U2 → U3 → 6 → 7* → 8 → 9* → 10* → 11* → 12* → 13* → U4*.
 `*` = asks you first. I stop after any batch whose build fails or whose hardware checks you
 report failing, and revert it before going on.

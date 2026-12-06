@@ -49,7 +49,7 @@ Every menu row and setting is listed in full, with its file and line, in `UI_AUD
 |---|---|---|
 | F-30 | Boot splash that hands its ring to Home's focus | `ui/splash.rs` |
 | F-31 | Home: hero art of the focused game over its blurred backdrop, cross-fade after 150 ms rest | `ui/home.rs`, `ui/mod.rs` `draw_backdrop` |
-| F-32 | Continue row: up to 12 games, most recent first (played, then filled), newest-save screenshot or box art, own aspect | `model.rs` `scan`, `ui/home.rs` |
+| F-32 | Continue row: up to 12 games, most recent first (played, then filled); box art in a card shaped to the cover; the focused card crossfades to its newest save screenshot after resting 1 s (U5) | `model.rs` `scan`, `ui/home.rs` `home_shot_step` |
 | F-33 | Console row: Favorites, All games, each console with games | `model.rs` `shelves`, `ui/home.rs` |
 | F-34 | Top bar: Settings and Power buttons | `ui/home.rs` `home_press` |
 | F-35 | Gameplay clip plays in the hero after 0.7 s (silent, looping) | `ui/home.rs`, `video.rs` |

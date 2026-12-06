@@ -41,7 +41,8 @@ added beyond those.
 ```
 Home (0)
 ├─ Top bar: Settings · Power
-├─ Continue row          A play/resume · X details
+├─ Continue row          A play/resume · X details · box art; the focused card fades to
+│                        its newest save screenshot after 1 s (B-09)
 ├─ Console row           Favorites · All games · consoles
 │
 ├─ Library <shelf> (1)   A details · Y favorite · L1/R1 shelf · L2/R2 letter
@@ -135,6 +136,7 @@ setting is more than one sheet away, and every tab has 3–6 rows.
 | B-06 | "Reduce transparency" switch drives the existing visual saver (`App::saver`), saved as `reduce_transparency`; F3 still toggles it on a PC | A-06 | the Performance profile named "Battery saver" keeps its name; the visual one gets the Apple-style name, so the two no longer collide |
 | B-07 | Time zone and 24-hour clock sheets apply as they do today (`settings_changed` cases move with them) | — | |
 | B-08 | `ora.conf` keys stay as they are; only `screen_mode` and `reduce_transparency` are added | — | no migration needed |
+| B-09 | Continue cards show box art (card shaped to the cover). When the focus has rested on a card for 1 s on Home, its newest save screenshot (Resume point or slot) crossfades in over the art, cropped to the card; moving the focus or leaving Home fades it back | — | added 2026-12-06 at your request (U5); no setting, no conf key |
 
 Open questions for you are collected in §6.
 
@@ -146,7 +148,7 @@ Open questions for you are collected in §6.
 | U-010 | Home | unchanged | the player surface works; 2 inputs to play |
 | U-011 | Home › Settings | unchanged | |
 | U-012 | Home › Power | unchanged | |
-| U-013 | Continue row (A, X) | unchanged | |
+| U-013 | Continue row (A, X) | unchanged; box art, save screenshot after 1 s | B-09 |
 | U-014 | Console row | unchanged | |
 | U-015 | Empty Home: Add games, Y Rescan | unchanged; hint renamed "Refresh" | A-20 naming |
 | U-020 | Library | unchanged | |

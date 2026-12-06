@@ -41,3 +41,10 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] Home › Volume in a game is the same after a restart
 - [ ] Forgetting a saved network asks first; after Forget it no longer joins on its own
 - [ ] Forgetting a paired Bluetooth device asks first; after Forget it has to pair again
+
+## U5 — Continue box art
+
+- [ ] Continue cards show box art for games that have it
+- [ ] Resting on a card for about a second fades it to the screen from your last save, and
+      moving away fades it back; scrolling quickly through the row shows only box art
+- [ ] Coming back to Home from a game starts from box art again

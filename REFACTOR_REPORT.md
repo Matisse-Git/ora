@@ -11,7 +11,7 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
-| Rust, UI (`src/ui`) | 10,211 lines | 10,182 | −29 (U1 added the two Forget dialogs) |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,236 | +25 (U1 Forget dialogs, U5 Continue feature) |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,219 | +67 (the table spells out every field per console; 19 lines are its new test) |
 | Unit tests | 15 | 17 | +2 |
 | Inputs from power to game | 2 | 2 | — |
@@ -109,3 +109,21 @@ Checked: release build, 17 tests; Quick menu Brightness −2 steps and Volume �
 `brightness = 50` and `volume = 55` in `ora.conf`; screenshots of both Forget dialogs, Cancel
 (network still joined) and Forget (network forgotten); Display tab keeps "Dim screen" after
 R1, R1, L1, L1; Library keeps "Ember Keep" (third) after R1, L1; back from Files on Files.
+
+### U5 — Continue box art (new feature, your request)
+
+Continue cards were the newest save's screenshot, or the box art when there was none, each
+shaped to its picture. Now every card shows its box art, shaped to the cover (painted art keeps
+the standard card). When the focus has rested on a card for 1 s on Home, that game's newest
+save screenshot crossfades in over the art (400 ms), cropped to the card; moving the focus
+fades it back out (180 ms) and the new card starts its own wait. Leaving Home (a game,
+Detail, Settings, any sheet) resets it, so coming back always starts from box art. The
+screenshot starts loading as soon as the card has the focus, so it's ready at 1 s.
+
+Cost: while the 1 s wait runs, Home draws frames (as it already does for the 700 ms before
+a clip starts), then goes idle again.
+
+Checked: release build, 17 tests; the 17 baseline screenshots unchanged (the made-up library
+has no save screenshots); with a test library (square PS1 cover, wide N64 cover, a save
+screenshot for each): box art at 0.3 s, mid-crossfade at 0.9 s, screenshot at 2 s; after
+Right, both cards box art at 0.3 s and the new card's screenshot at 2 s.

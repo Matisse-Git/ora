@@ -24,6 +24,8 @@ const HERO: (f32, f32, f32, f32) = (725.0, 0.0, 1195.0, 896.0);
 const CLIP: (u32, u32) = (640, 480);
 /// How long a game stays in the hero before its clip starts.
 const CLIP_WAIT: Duration = Duration::from_millis(700);
+/// How long the focus rests on a Continue card before its save screenshot fades in.
+const SHOT_WAIT: Duration = Duration::from_millis(1000);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hero {
@@ -48,6 +50,12 @@ pub struct HomeState {
     clip_a: f32,
     /// The hero game, whether it has a clip, and since when it has been the hero.
     clip_for: Option<(usize, Option<PathBuf>, Instant)>,
+    /// The Continue card in focus and since when.
+    rest: Option<(usize, Instant)>,
+    /// The Continue card showing its newest save's screenshot over the box art, and how far
+    /// it has faded in.
+    shot_card: Option<usize>,
+    shot_a: f32,
 }
 
 impl HomeState {
@@ -66,6 +74,9 @@ impl HomeState {
             clip: None,
             clip_a: 0.0,
             clip_for: None,
+            rest: None,
+            shot_card: None,
+            shot_a: 0.0,
         }
     }
 }
@@ -108,19 +119,14 @@ impl App {
         }
     }
 
-    /// A Continue card's width: the height times the shape of what it shows (the newest
-    /// save's screenshot, or else the box art), so that fills it uncropped. Painted art
-    /// keeps the standard card.
+    /// A Continue card's width: the height times the box art's shape, so the cover fills
+    /// it uncropped. Painted art keeps the standard card. The save screenshot that fades in
+    /// over it is cropped to the same shape.
     fn card_w(&self, i: usize) -> f32 {
         let game = &self.m.games[self.m.recent[i]];
-        let shape = match (&game.shot, game.aspect) {
-            (Some((_, a)), _) => Some(*a),
-            (None, Some(a)) if game.art.cover != 0 => Some(a),
-            _ => None,
-        };
-        match shape {
-            Some(a) => (CARD.1 * a).clamp(200.0, 540.0).round(),
-            None => CARD.0,
+        match game.aspect {
+            Some(a) if game.art.cover != 0 => (CARD.1 * a).clamp(200.0, 540.0).round(),
+            _ => CARD.0,
         }
     }
 
@@ -320,8 +326,9 @@ impl App {
     pub(super) fn home_step(&mut self, dt: f32) -> bool {
         let rested = self.rested();
         let scanning = self.scan.is_some();
+        let mut busy = self.home_shot_step(dt);
         let h = &mut self.home;
-        let mut busy = h.cont_scroll.step(dt);
+        busy |= h.cont_scroll.step(dt);
         busy |= h.cons_scroll.step(dt);
         busy |= h.dim_cont.step(dt);
         busy |= h.dim_cons.step(dt);
@@ -342,6 +349,46 @@ impl App {
             busy = true;
         }
         busy || scanning
+    }
+
+    /// The focused Continue card's save screenshot: it fades in over the box art once the
+    /// focus has rested there `SHOT_WAIT` on Home, and out again when the focus or Home
+    /// goes, so coming back starts from the box art. Returns true while waiting or fading.
+    fn home_shot_step(&mut self, dt: f32) -> bool {
+        let now = self.now;
+        let shown = self.screen == Screen::Home && !self.ov_open && self.splash.is_none();
+        let want = (shown && self.home.band == 1)
+            .then(|| self.home.idx[1])
+            .filter(|&i| {
+                self.m
+                    .recent
+                    .get(i)
+                    .is_some_and(|&g| self.m.games[g].shot.is_some())
+            });
+        let h = &mut self.home;
+        if h.rest.map(|r| r.0) != want {
+            h.rest = want.map(|i| (i, now));
+        }
+        if h.shot_card != want && h.shot_card.is_some() {
+            h.shot_a -= dt * 1000.0 / 180.0;
+            if h.shot_a > 0.0 {
+                return true;
+            }
+            h.shot_a = 0.0;
+            h.shot_card = None;
+        }
+        let Some((i, since)) = h.rest else {
+            return false;
+        };
+        if now - since < SHOT_WAIT {
+            return true;
+        }
+        h.shot_card = Some(i);
+        if h.shot_a < 1.0 {
+            h.shot_a = (h.shot_a + dt * 1000.0 / 400.0).min(1.0);
+            return true;
+        }
+        false
     }
 
     /// Plays the hero game's clip once it has been the hero a moment, while Home is on
@@ -512,24 +559,31 @@ impl App {
                 (self.card_w(i) * (1.0 + LIFT)).round() as u32,
                 (CARD.1 * (1.0 + LIFT)).round() as u32,
             );
-            let tex = match self.m.games[g].shot.clone() {
-                Some((png, _)) => self.a.shot(&png, aw, ah, now),
-                None => self.a.art(art, aw, ah, now),
-            };
-            let f = match tex {
+            match self.a.art(art, aw, ah, now) {
                 Some((tex, f)) => {
                     if f < 1.0 {
                         self.g.fill_rr(r, white(0.08));
                     }
                     self.g.tex_rr(tex, r, [0.0, 0.0, 1.0, 1.0], white(f));
-                    f
                 }
-                None => {
-                    self.g.fill_rr(r, white(0.08));
-                    0.0
-                }
+                None => self.g.fill_rr(r, white(0.08)),
+            }
+            // The focused card loads its screenshot as soon as it has the focus, so it is
+            // ready when the wait is over.
+            let shot_a = if self.home.shot_card == Some(i) {
+                self.home.shot_a
+            } else {
+                0.0
             };
-            let _ = f;
+            if on || shot_a > 0.0 {
+                if let Some((png, _)) = self.m.games[g].shot.clone() {
+                    if let Some((tex, f)) = self.a.shot(&png, aw, ah, now) {
+                        if shot_a > 0.0 {
+                            self.g.tex_rr(tex, r, [0.0, 0.0, 1.0, 1.0], white(shot_a * f));
+                        }
+                    }
+                }
+            }
             self.g.stroke_rr(r, -1.5, 0.0, &|_, _| white(0.12));
         }
 

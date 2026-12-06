@@ -8,8 +8,8 @@ is measured on hardware: timings are what the code asks for, not what the RP5 do
 
 | Path | Lines | What it is |
 |---|---|---|
-| `src/*.rs` | 11.1k | ora's backend: rendering, input, libretro, Wi-Fi, Bluetooth, updates, scraping, files |
-| `src/ui/*.rs` | 10.4k | every screen, sheet and the navigation model |
+| `src/*.rs` | 9.2k | ora's backend: rendering, input, libretro, Wi-Fi, Bluetooth, updates, scraping, files |
+| `src/ui/*.rs` | 10.2k | every screen, sheet and the navigation model |
 | `src/share.html` | 157 | the page served by "Add games over Wi-Fi" |
 | `assets/fonts/` | | Figtree (the only runtime asset; everything else is painted in code) |
 | `tools/testcore/` | 414 | a tiny libretro core for trying the frontend on Windows |

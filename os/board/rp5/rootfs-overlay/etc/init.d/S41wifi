@@ -73,6 +73,7 @@ esac
 	wpa_cli -i wlan0 scan_results 2>&1
 	echo "--- kernel"
 	dmesg | grep -iE 'ath11k|cfg80211|regulatory|wlan|mhi|qrtr' | tail -n 60
+	sync
 ) > "$LOG" 2>&1 &
 
 exit 0

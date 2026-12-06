@@ -26,7 +26,8 @@ gh run download --repo Matisse-Git/ora --name ora-rp5
 | `ora-system-b` (squashfs, read-only) | System B: empty until the first update |
 | `ORA` (exFAT, the rest of the card) | `games/`, `saves/`, `bios/`, `system/`. Made on first boot |
 
-A PC can read `ORA-BOOT` and `ORA`.
+A PC can read `ORA`; Windows doesn't show `ORA-BOOT`, an EFI system partition, so the logs
+are kept on `ORA`.
 
 ## How it boots
 
@@ -100,7 +101,8 @@ Put the card in a PC and open `ORA`. Games go in `games`, one folder per console
 
 ## When something is wrong
 
-- **Logs:** put the card in a PC and open `ORA-BOOT`. In the `logs` folder:
+- **Logs:** put the card in a PC and open `ORA` (Windows doesn't show `ORA-BOOT`). In the
+  `logs` folder:
   - `dmesg.txt`: the kernel's log, about 20 s after boot.
   - `ora.txt`: what ora printed.
   - `first-boot.txt`: making the ORA partition.

@@ -25,6 +25,10 @@ export SDL_AUDIODRIVER=alsa
 	sync
 ) &
 
+# The logs are written as things happen; this puts them on the card every 15 s, so they
+# are there even when the handheld is switched off by holding power.
+(while true; do sleep 15; sync; done) &
+
 # With the "boot log" entry, keep the boot messages up for a few seconds.
 grep -q 'ora.debug' /proc/cmdline && sleep 5
 

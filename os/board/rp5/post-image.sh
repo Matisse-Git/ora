@@ -19,7 +19,7 @@ for e in "$BOARD_DIR"/boot/loader/entries/*.conf; do
 done
 cat > "$F/README.txt" <<TXT
 This is ora's boot partition. Leave the files here as they are.
-Logs from the last boot are in the logs folder.
+Logs from the last boot are in the logs folder on the ORA drive.
 To turn the picture, add ora.rotate=90 (or 0, 180, 270) to the end of the
 options line in loader/entries/1-ora.conf.
 TXT

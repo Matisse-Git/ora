@@ -173,6 +173,19 @@ settle, saves the frame and quits.
   - ScreenScraper needs a developer id and password, and (for a bigger daily quota) your
     member login. Type them in Settings › Storage › Developer id and ScreenScraper account;
     they are kept in `system/screenscraper.txt`, which can also be edited by hand.
+- **Files** (Settings › Storage › Files)
+  - The card and a USB drive in the USB-C port (mounted at `/run/usb` while plugged in;
+    only disks on the USB bus), then shortcuts to Games, Saves, Box art, Videos and BIOS.
+    Folders first, then by name; games show their titles, console folders their names.
+  - The preview shows box art, a picture, or a clip (silent, after 0.7 s). A opens: a game's
+    page, pictures full screen (Left and Right for the next), videos with sound, text files
+    read-only.
+  - Y marks rows; X has Copy, Move, Rename, New folder, Info and Delete (and Eject for the
+    drive). Start pastes into the open folder while the copy runs in a thread, with its
+    progress at the top; half-copied files are `.part` until whole. Deleting a game can
+    take its saves, box art and video with it. `system` is read-only, and the card's own
+    folders can't be renamed or deleted. Leaving Files rescans the library if games moved.
+  - `ORA_USB=<folder>` stands in for a drive on a PC.
 
 Everything moves on the v4 springs: snap (k 700, c 41), glide (k 600, c 49) and bounce
 (k 900, c 30). Held D-pad repeats after 380 ms, then every 90 ms, then every 60 ms after a

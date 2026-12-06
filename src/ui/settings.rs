@@ -291,6 +291,7 @@ impl SettingsState {
                 if !card.is_empty() {
                     v.push(Card::info(Id::Card, "microSD card", &card));
                 }
+                v.push(Card::link(Id::Files, "Files", ""));
                 v.push(Card::link(Id::AddGames, "Add games over Wi-Fi", ""));
                 v.push(Card::task(Id::BoxArt, "Box art"));
                 v.push(Card::task(Id::Videos, "Videos"));
@@ -803,6 +804,7 @@ impl App {
             Id::Videos => self.clips_start(true),
             Id::SsAccount => self.clips_edit(false),
             Id::SsDev => self.clips_edit(true),
+            Id::Files => self.files_open(),
             Id::Rescan => {
                 if self.play.game.is_some() {
                     self.toast("Quit the game to rescan");

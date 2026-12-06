@@ -6,6 +6,7 @@ mod cards;
 mod clips;
 mod covers;
 mod detail;
+mod files;
 mod home;
 mod addgames;
 mod keys;
@@ -51,6 +52,8 @@ pub enum Screen {
     Game,
     /// The quick menu over a paused game.
     Quick,
+    /// Settings › Storage › Files.
+    Files,
 }
 
 /// Where a screen was opened from, so B returns there.
@@ -59,6 +62,7 @@ pub enum From {
     Home,
     Library,
     Quick,
+    Files,
 }
 
 /// The backdrop when there is no game to show: the deep blue of the default art.
@@ -115,6 +119,7 @@ pub struct App {
     vis_detail: Fade,
     vis_settings: Fade,
     vis_play: Fade,
+    vis_files: Fade,
     vis_status: Fade,
     // Backdrop: the focused game's art, blurred. Cross-fades once focus rests.
     bd_cur: Option<ArtSpec>,
@@ -135,6 +140,9 @@ pub struct App {
     detail: DetailState,
     settings: SettingsState,
     play: PlayState,
+    files: files::FilesState,
+    /// A USB drive in the USB-C port.
+    usb: crate::usb::Usb,
     /// A sheet or dialog over the screen. Only one at a time.
     ov: Option<Overlay>,
     ov_open: bool,
@@ -252,6 +260,8 @@ impl App {
             detail: DetailState::new(),
             settings,
             play: PlayState::new(),
+            files: files::FilesState::new(),
+            usb: crate::usb::Usb::start(),
             m,
             saver: false,
             screen: Screen::Home,
@@ -264,6 +274,7 @@ impl App {
             vis_detail: Fade::new(0.0, 180.0, 120.0),
             vis_settings: Fade::new(0.0, 180.0, 120.0),
             vis_play: Fade::new(0.0, 180.0, 120.0),
+            vis_files: Fade::new(0.0, 180.0, 120.0),
             vis_status: Fade::new(0.0, 180.0, 120.0),
             bd_cur: None,
             bd_prev: None,
@@ -370,7 +381,12 @@ impl App {
     }
 
     fn go(&mut self, s: Screen) {
+        if self.screen == Screen::Files && !matches!(s, Screen::Files | Screen::Detail) {
+            self.screen = s;
+            self.files_left();
+        }
         self.screen = s;
+        self.vis_files.set(s == Screen::Files);
         self.vis_home.set(s == Screen::Home);
         self.vis_lib.set(s == Screen::Library);
         self.vis_detail.set(s == Screen::Detail);
@@ -442,6 +458,7 @@ impl App {
             Screen::Settings => self.settings_press(p),
             Screen::Game => self.game_press(p),
             Screen::Quick => self.quick_press(p),
+            Screen::Files => self.files_press(p),
         }
     }
 
@@ -579,6 +596,7 @@ impl App {
             self.covers_update();
             self.clips_update();
             self.bt_update();
+            self.files_poll();
         }
         if self.conf_dirty.is_some_and(|t| self.now - t > Duration::from_secs(1)) {
             self.save_now();
@@ -606,6 +624,7 @@ impl App {
             Screen::Detail => self.detail_update(),
             Screen::Settings => self.settings_update(),
             Screen::Game | Screen::Quick => self.play_update(),
+            Screen::Files => self.files_update(),
         }
         if self.ov_open {
             self.overlay_update();
@@ -648,6 +667,7 @@ impl App {
             &mut self.vis_detail,
             &mut self.vis_settings,
             &mut self.vis_play,
+            &mut self.vis_files,
             &mut self.vis_status,
             &mut self.ov_vis,
             &mut self.sleep_fade,
@@ -663,6 +683,7 @@ impl App {
         busy |= self.detail_step(dt);
         busy |= self.settings_step(dt);
         busy |= self.play_step(dt);
+        busy |= self.files_step(dt);
         busy |= self.overlay_step(dt);
         busy |= self.splash_step(dt);
 
@@ -708,12 +729,13 @@ impl App {
         let ov = self.ov_vis.eased();
         let under = 1.0 - 0.6 * ov;
         self.hint_k = 1.0 - ov;
-        let screens: [(f32, fn(&mut App)); 5] = [
+        let screens: [(f32, fn(&mut App)); 6] = [
             (self.vis_home.eased(), App::home_draw),
             (self.vis_lib.eased(), App::lib_draw),
             (self.vis_detail.eased(), App::detail_draw),
             (self.vis_play.eased(), App::play_draw),
             (self.vis_settings.eased(), App::settings_draw),
+            (self.vis_files.eased(), App::files_draw),
         ];
         for (v, f) in screens {
             if v > 0.0 {

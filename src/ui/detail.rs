@@ -89,6 +89,7 @@ impl App {
             },
             Button::B if !p.repeat => match self.detail.from {
                 From::Library => self.go(Screen::Library),
+                From::Files => self.go(Screen::Files),
                 From::Home | From::Quick => {
                     self.go(Screen::Home);
                     self.home_enter(false);

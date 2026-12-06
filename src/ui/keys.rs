@@ -61,12 +61,19 @@ pub enum Field {
     /// A ScreenScraper developer id; its password comes next.
     DevId,
     DevPassword(String),
+    /// A new name for this file or folder.
+    Rename(std::path::PathBuf),
+    /// A folder to make in this one.
+    NewFolder(std::path::PathBuf),
 }
 
 impl Field {
     /// Shown as typed, not as dots.
     fn plain(&self) -> bool {
-        matches!(self, Field::Name | Field::SsUser | Field::DevId)
+        matches!(
+            self,
+            Field::Name | Field::SsUser | Field::DevId | Field::Rename(_) | Field::NewFolder(_)
+        )
     }
 
     /// What Start and the big key say.
@@ -75,6 +82,8 @@ impl Field {
             Field::Name | Field::SsUser | Field::DevId => "Next",
             Field::Password(_) => "Join",
             Field::SsPassword(_) | Field::DevPassword(_) => "Save",
+            Field::Rename(_) => "Rename",
+            Field::NewFolder(_) => "Create",
         }
     }
 }
@@ -312,6 +321,22 @@ impl App {
                     a.devpassword = text.clone();
                 });
             }
+            Field::Rename(p) => {
+                if !crate::files::name_ok(&text) {
+                    self.bump_x.kick(-900.0);
+                    return;
+                }
+                self.overlay_close();
+                self.files_rename(p, text);
+            }
+            Field::NewFolder(d) => {
+                if !crate::files::name_ok(&text) {
+                    self.bump_x.kick(-900.0);
+                    return;
+                }
+                self.overlay_close();
+                self.files_new_folder(d, text);
+            }
             Field::Password(ssid) => {
                 k.joining = Some(now);
                 k.under_way = false;
@@ -401,9 +426,13 @@ impl App {
             Field::SsUser => "ScreenScraper username",
             Field::DevId => "Developer id",
             Field::SsPassword(_) | Field::DevPassword(_) => "Password",
+            Field::Rename(_) => "Rename",
+            Field::NewFolder(_) => "New folder",
         };
         let icon = match &k.field {
             Field::Password(_) | Field::Name => Icon::Wifi,
+            Field::Rename(_) => Icon::Pencil,
+            Field::NewFolder(_) => Icon::FolderAdd,
             _ => Icon::Lock,
         };
         self.icon(icon, X0 + 6.0, top + 44.0 + 6.0, 36.0, white(1.0));

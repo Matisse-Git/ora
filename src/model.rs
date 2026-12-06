@@ -652,6 +652,9 @@ fn consoles() -> Vec<Console> {
     ]
 }
 
+/// Every console's id, as its games folder is named.
+pub const CONSOLE_IDS: [&str; 7] = ["nes", "genesis", "gb", "snes", "ps1", "n64", "gba"];
+
 /// File types each console's games come in.
 pub fn extensions(console: &str) -> &'static [&'static str] {
     match console {
@@ -709,7 +712,7 @@ fn art_for(title: &str) -> ArtSpec {
 }
 
 /// A PNG's width over height, from its header.
-fn png_aspect(p: &Path) -> Option<f32> {
+pub fn png_aspect(p: &Path) -> Option<f32> {
     use std::io::Read;
     let mut b = [0u8; 24];
     std::fs::File::open(p).ok()?.read_exact(&mut b).ok()?;

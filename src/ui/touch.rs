@@ -134,6 +134,7 @@ impl App {
                 Screen::Detail => self.detail_tap(x, y),
                 Screen::Settings => self.settings_tap(x, y),
                 Screen::Quick => self.quick_tap(x, y),
+                Screen::Files => self.files_tap(x, y),
                 Screen::Game => None,
             }
         };

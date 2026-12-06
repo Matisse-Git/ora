@@ -39,6 +39,8 @@ mod ui;
 mod update;
 mod vector;
 mod video;
+mod files;
+mod usb;
 mod wifi;
 
 use sdl2::event::{Event, WindowEvent};

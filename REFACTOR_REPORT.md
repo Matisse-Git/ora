@@ -127,3 +127,9 @@ Checked: release build, 17 tests; the 17 baseline screenshots unchanged (the mad
 has no save screenshots); with a test library (square PS1 cover, wide N64 cover, a save
 screenshot for each): box art at 0.3 s, mid-crossfade at 0.9 s, screenshot at 2 s; after
 Right, both cards box art at 0.3 s and the new card's screenshot at 2 s.
+
+### CI after U5
+
+Quick image on the branch (run 47658862132, commit `9623298`): ora built for Arm with no
+warnings and was put into the last full image; card image artifact 64.03 MB. This image holds
+batches 0–3, U1 and U5 and is the one to try the hardware checklist on.

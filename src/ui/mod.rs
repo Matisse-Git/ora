@@ -293,6 +293,9 @@ impl App {
             audio,
             pad: Default::default(),
         };
+        if let Some(cc) = settings::country(app.settings.time_zone()) {
+            app.wifi.send(crate::wifi::Cmd::Country(cc.to_string()));
+        }
         app.home_enter(true);
         app.splash_start();
         app

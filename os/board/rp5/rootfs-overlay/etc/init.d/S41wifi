@@ -29,6 +29,10 @@ esac
 		exit 0
 	fi
 	echo "wlan0 is there after $i s."
+	# cfg80211 starts before the root file system is there, so it couldn't read the
+	# regulatory database then; without it no country can be set (ora sets one from the
+	# time zone).
+	iw reg reload 2>&1
 	ip link set wlan0 up
 
 	[ -d /ora/system ] || mkdir -p /ora/system || CONF=/tmp/wpa_supplicant.conf
@@ -50,9 +54,25 @@ esac
 	# Keeps asking for an address in the background, every 10 s until there is one.
 	udhcpc -i wlan0 -b -A 10 -x hostname:ora >/dev/null 2>&1
 	ntpd -p pool.ntp.org 2>&1
-	# What the card did, for a look on a PC.
-	sleep 20
-	dmesg | grep -iE 'ath11k|wlan' | tail -n 30
+	# What the card did and what it sees, for a look on a PC.
+	sleep 15
+	echo "--- rfkill"
+	for r in /sys/class/rfkill/rfkill*; do
+		echo "$(cat "$r/type") $(cat "$r/name"): soft $(cat "$r/soft") hard $(cat "$r/hard")"
+	done
+	echo "--- iw reg get"
+	iw reg get 2>&1
+	echo "--- iw dev"
+	iw dev 2>&1
+	echo "--- wpa_cli status"
+	wpa_cli -i wlan0 status 2>&1
+	echo "--- wpa_cli scan"
+	wpa_cli -i wlan0 scan 2>&1
+	sleep 10
+	echo "--- wpa_cli scan_results"
+	wpa_cli -i wlan0 scan_results 2>&1
+	echo "--- kernel"
+	dmesg | grep -iE 'ath11k|cfg80211|regulatory|wlan|mhi|qrtr' | tail -n 60
 ) > "$LOG" 2>&1 &
 
 exit 0

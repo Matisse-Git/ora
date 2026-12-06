@@ -93,6 +93,61 @@ pub const ZONES: [(&str, &str); 46] = [
     ("Auckland", "Pacific/Auckland"),
 ];
 
+/// The country of each time zone's city (ISO 3166), which sets the Wi-Fi channels the
+/// radio may use. UTC has none: the radio keeps to what is allowed everywhere.
+const COUNTRIES: [(&str, &str); 45] = [
+    ("Pacific/Honolulu", "US"),
+    ("America/Anchorage", "US"),
+    ("America/Los_Angeles", "US"),
+    ("America/Denver", "US"),
+    ("America/Phoenix", "US"),
+    ("America/Chicago", "US"),
+    ("America/Mexico_City", "MX"),
+    ("America/New_York", "US"),
+    ("America/Halifax", "CA"),
+    ("America/Sao_Paulo", "BR"),
+    ("America/Argentina/Buenos_Aires", "AR"),
+    ("Europe/London", "GB"),
+    ("Europe/Dublin", "IE"),
+    ("Europe/Lisbon", "PT"),
+    ("Africa/Lagos", "NG"),
+    ("Europe/Amsterdam", "NL"),
+    ("Europe/Brussels", "BE"),
+    ("Europe/Paris", "FR"),
+    ("Europe/Berlin", "DE"),
+    ("Europe/Madrid", "ES"),
+    ("Europe/Rome", "IT"),
+    ("Europe/Stockholm", "SE"),
+    ("Europe/Warsaw", "PL"),
+    ("Europe/Athens", "GR"),
+    ("Europe/Helsinki", "FI"),
+    ("Africa/Cairo", "EG"),
+    ("Africa/Johannesburg", "ZA"),
+    ("Europe/Istanbul", "TR"),
+    ("Europe/Moscow", "RU"),
+    ("Asia/Dubai", "AE"),
+    ("Asia/Karachi", "PK"),
+    ("Asia/Kolkata", "IN"),
+    ("Asia/Bangkok", "TH"),
+    ("Asia/Jakarta", "ID"),
+    ("Asia/Singapore", "SG"),
+    ("Asia/Hong_Kong", "HK"),
+    ("Asia/Shanghai", "CN"),
+    ("Asia/Taipei", "TW"),
+    ("Australia/Perth", "AU"),
+    ("Asia/Seoul", "KR"),
+    ("Asia/Tokyo", "JP"),
+    ("Australia/Adelaide", "AU"),
+    ("Australia/Brisbane", "AU"),
+    ("Australia/Sydney", "AU"),
+    ("Pacific/Auckland", "NZ"),
+];
+
+/// The Wi-Fi country for time zone `tz`, if it has one.
+pub fn country(tz: &str) -> Option<&'static str> {
+    COUNTRIES.iter().find(|c| c.0 == tz).map(|c| c.1)
+}
+
 pub struct SettingsState {
     pub tabs: Vec<(&'static str, Vec<Card>)>,
     tab: usize,
@@ -554,6 +609,7 @@ impl App {
                 self.wifi.send(Cmd::Power(on));
                 if on {
                     self.wifi.send(Cmd::Scan);
+                    self.settings.last_scan = Some(self.now);
                 }
                 self.net = self.wifi.state();
                 self.net.on = on;
@@ -566,7 +622,11 @@ impl App {
                 self.m.set_region(r);
             }
             Id::TimeZone => {
-                platform::set_time_zone(self.settings.time_zone());
+                let tz = self.settings.time_zone();
+                platform::set_time_zone(tz);
+                if let Some(cc) = country(tz) {
+                    self.wifi.send(Cmd::Country(cc.to_string()));
+                }
                 self.clock = self.clock_text();
             }
             Id::Clock24 => self.clock = self.clock_text(),
@@ -623,8 +683,8 @@ impl App {
         }
     }
 
-    /// Keeps the Wi-Fi tab in step with the Wi-Fi thread, and looks for networks every 10 s
-    /// while it is open.
+    /// Keeps the Wi-Fi tab in step with the Wi-Fi thread, and looks for networks every 5 s
+    /// while it is open, for as long as it is open.
     fn settings_wifi(&mut self) {
         let st = self.net.clone();
         self.settings.build_wifi(&st);
@@ -632,7 +692,7 @@ impl App {
         let due = self
             .settings
             .last_scan
-            .is_none_or(|t| self.now - t > Duration::from_secs(10));
+            .is_none_or(|t| self.now - t > Duration::from_secs(5));
         if open && due && self.settings.wifi_on() {
             self.settings.last_scan = Some(self.now);
             self.wifi.send(Cmd::Scan);

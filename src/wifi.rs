@@ -47,6 +47,9 @@ pub enum Cmd {
     Join { ssid: String, psk: Option<String> },
     Forget(String),
     Power(bool),
+    /// The country the radio is in (ISO 3166, "JP"), for the channels it may use.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Country(String),
 }
 
 pub struct Wifi {
@@ -124,6 +127,7 @@ fn run(rx: Receiver<Cmd>, state: Arc<Mutex<State>>, on: bool) {
                 });
                 pending = Some((ssid, ok, Instant::now()));
             }
+            Ok(Cmd::Country(_)) => {}
             Ok(Cmd::Forget(ssid)) => set(&|s| {
                 if s.connected.as_deref() == Some(&ssid) {
                     s.connected = None;
@@ -272,6 +276,11 @@ update_config=1
             }
             sh("ip", &["link", "set", "wlan0", "up"]);
             if running("wpa_supplicant") {
+                // Just started by the boot script: give it time to make its socket.
+                if self.since.elapsed() < Duration::from_secs(30) {
+                    self.last_start = None;
+                    return false;
+                }
                 self.say("wpa_supplicant runs but has no socket; starting it again");
                 sh("killall", &["wpa_supplicant"]);
                 std::thread::sleep(Duration::from_millis(500));
@@ -312,13 +321,15 @@ update_config=1
             (c.ask("ATTACH")? == "OK").then_some(c)
         }
 
-        /// Sends a command and waits up to 3 s for its reply.
+        /// Sends a command and waits up to 3 s for its reply. A late reply to an earlier
+        /// command still on the socket is dropped first, so replies never get out of step.
         fn ask(&mut self, cmd: &str) -> Option<String> {
+            self.pending();
             self.sock.send(cmd.as_bytes()).ok()?;
             self.sock
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .ok()?;
-            let mut buf = vec![0u8; 16384];
+            let mut buf = vec![0u8; 256 * 1024];
             loop {
                 let n = self.sock.recv(&mut buf).ok()?;
                 let msg = String::from_utf8_lossy(&buf[..n]).trim_end().to_string();
@@ -331,17 +342,25 @@ update_config=1
             }
         }
 
-        /// Events waiting on the socket, without blocking.
-        fn drain(&mut self) -> Vec<String> {
+        /// Reads what is waiting on the socket without blocking: events are kept, stray
+        /// replies dropped.
+        fn pending(&mut self) {
             let _ = self.sock.set_nonblocking(true);
-            let mut buf = vec![0u8; 16384];
+            let mut buf = vec![0u8; 256 * 1024];
             while let Ok(n) = self.sock.recv(&mut buf) {
                 let msg = String::from_utf8_lossy(&buf[..n]).trim_end().to_string();
                 if msg.starts_with('<') {
                     self.events.push(msg);
+                } else {
+                    eprintln!("ora: Wi-Fi: dropped a late reply: {}", first_line(&msg));
                 }
             }
             let _ = self.sock.set_nonblocking(false);
+        }
+
+        /// Events waiting on the socket, without blocking.
+        fn drain(&mut self) -> Vec<String> {
+            self.pending();
             std::mem::take(&mut self.events)
         }
     }
@@ -349,6 +368,30 @@ update_config=1
     impl Drop for Ctrl {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.local);
+        }
+    }
+
+    fn first_line(s: &str) -> &str {
+        s.lines().next().unwrap_or("")
+    }
+
+    /// The wlan radio's rfkill switches, for the log: "soft 0 hard 0".
+    fn rfkill_state() -> String {
+        let Ok(dir) = std::fs::read_dir("/sys/class/rfkill") else {
+            return "no rfkill".to_string();
+        };
+        let mut out = Vec::new();
+        for e in dir.flatten() {
+            let p = e.path();
+            let read = |f: &str| std::fs::read_to_string(p.join(f)).unwrap_or_default();
+            if read("type").trim() == "wlan" {
+                out.push(format!("soft {} hard {}", read("soft").trim(), read("hard").trim()));
+            }
+        }
+        if out.is_empty() {
+            "no wlan rfkill".to_string()
+        } else {
+            out.join(", ")
         }
     }
 
@@ -467,6 +510,14 @@ update_config=1
         // The network being joined: name, wpa_supplicant's id, whether ora added it, since.
         let mut joining: Option<(String, String, bool, Instant)> = None;
         let mut was_connected: Option<String> = None;
+        // A scan is wanted: asked for, and not yet started (wpa_supplicant was busy, or not
+        // there yet). Tried again every 2 s until it takes.
+        let mut want_scan = on;
+        let mut scan_tried = Instant::now() - Duration::from_secs(10);
+        let mut radio_on = on;
+        let mut country: Option<String> = None;
+        let mut country_set = false;
+        let mut last_state = String::new();
         loop {
             let cmd = match rx.recv_timeout(Duration::from_millis(300)) {
                 Ok(c) => Some(c),
@@ -483,23 +534,49 @@ update_config=1
                     s.missing = missing && !ok;
                 });
                 if ok {
-                    eprintln!("ora: Wi-Fi is ready");
+                    eprintln!("ora: Wi-Fi is ready ({})", rfkill_state());
+                    want_scan = radio_on;
+                    country_set = false;
                 }
             }
             let Some(c) = ctrl.as_mut() else {
-                if let Some(Cmd::Power(on)) = cmd {
-                    radio(on);
-                    set(&mut |s| s.on = on);
+                match cmd {
+                    Some(Cmd::Power(on)) => {
+                        radio(on);
+                        radio_on = on;
+                        want_scan = on;
+                        set(&mut |s| s.on = on);
+                    }
+                    Some(Cmd::Scan) => want_scan = radio_on,
+                    Some(Cmd::Country(cc)) => {
+                        country = Some(cc);
+                        country_set = false;
+                    }
+                    _ => {}
                 }
                 continue;
             };
 
+            if !country_set {
+                country_set = true;
+                if let Some(cc) = &country {
+                    let r = c.ask(&format!("SET country {cc}"));
+                    eprintln!("ora: Wi-Fi: country {cc}: {}", r.as_deref().unwrap_or("no answer"));
+                }
+            }
+
             match cmd {
-                Some(Cmd::Scan) => {
-                    c.ask("SCAN");
+                Some(Cmd::Scan) => want_scan = radio_on,
+                Some(Cmd::Country(cc)) => {
+                    let r = c.ask(&format!("SET country {cc}"));
+                    eprintln!("ora: Wi-Fi: country {cc}: {}", r.as_deref().unwrap_or("no answer"));
+                    country = Some(cc);
                 }
                 Some(Cmd::Power(on)) => {
                     radio(on);
+                    radio_on = on;
+                    want_scan = on;
+                    eprintln!("ora: Wi-Fi: radio {} ({})", if on { "on" } else { "off" }, rfkill_state());
                     set(&mut |s| {
                         s.on = on;
                         if !on {
@@ -510,8 +587,10 @@ update_config=1
                         }
                     });
                     if on {
+                        // The interface takes a moment to come back after rfkill; the scan
+                        // is retried until wpa_supplicant takes it.
                         c.ask("RECONNECT");
-                        c.ask("SCAN");
+                        scan_tried = Instant::now() - Duration::from_secs(1);
                     }
                 }
                 Some(Cmd::Forget(ssid)) => {
@@ -587,6 +666,22 @@ update_config=1
                 None => {}
             }
 
+            if want_scan && scan_tried.elapsed() > Duration::from_secs(2) {
+                scan_tried = Instant::now();
+                let r = c.ask("SCAN");
+                match r.as_deref() {
+                    Some("OK") => want_scan = false,
+                    // One is already under way: its results will come.
+                    Some("FAIL-BUSY") => want_scan = false,
+                    other => eprintln!(
+                        "ora: Wi-Fi: scan refused ({}), state {}, {}",
+                        other.unwrap_or("no answer"),
+                        last_state,
+                        rfkill_state()
+                    ),
+                }
+            }
+
             // Events: scans finishing, joins working or failing.
             let mut wrong_key = false;
             let mut connected_event = false;
@@ -594,6 +689,16 @@ update_config=1
             for e in c.drain() {
                 if e.contains("CTRL-EVENT-SCAN-RESULTS") {
                     scanned = true;
+                } else if e.contains("CTRL-EVENT-SCAN-FAILED") {
+                    eprintln!("ora: Wi-Fi: {e}");
+                    want_scan = radio_on;
+                } else if e.contains("REGDOM")
+                    || e.contains("DISCONNECTED")
+                    || e.contains("SSID-TEMP-DISABLED")
+                    || e.contains("ASSOC-REJECT")
+                    || e.contains("AUTH-REJECT")
+                {
+                    eprintln!("ora: Wi-Fi: {e}");
                 } else if e.contains("CTRL-EVENT-CONNECTED") {
                     connected_event = true;
                 } else if e.contains("WRONG_KEY") || e.contains("4-Way Handshake failed") {
@@ -610,7 +715,14 @@ update_config=1
             if scanned {
                 let sv = saved(c);
                 let nets = scan_results(c, &sv);
-                set(&mut |s| s.nets = nets.clone());
+                let names: Vec<String> = nets
+                    .iter()
+                    .map(|n| format!("{} ({} dBm)", n.ssid, n.signal))
+                    .collect();
+                eprintln!("ora: Wi-Fi: scan found {}: {}", nets.len(), names.join(", "));
+                if radio_on {
+                    set(&mut |s| s.nets = nets.clone());
+                }
             }
             if let Some((ssid, id, added, at)) = joining.clone() {
                 let give_up = at.elapsed() > Duration::from_secs(25);
@@ -644,7 +756,12 @@ update_config=1
                         .find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix('=')))
                         .map(str::to_string)
                 };
-                let done = field("wpa_state").as_deref() == Some("COMPLETED");
+                let state_now = field("wpa_state").unwrap_or_default();
+                if state_now != last_state {
+                    eprintln!("ora: Wi-Fi: {state_now}");
+                    last_state = state_now;
+                }
+                let done = last_state == "COMPLETED";
                 let ssid = field("ssid").map(|s| unescape(&s)).filter(|_| done);
                 let ip = field("ip_address").filter(|_| done);
                 if ssid.is_some() && ssid != was_connected {

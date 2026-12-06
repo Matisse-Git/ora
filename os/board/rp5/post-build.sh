@@ -38,5 +38,12 @@ printf 'build=%s\ncommit=%s\n' "$build" "$commit" > "$TARGET_DIR/etc/ora-release
 # so nothing can make them at boot.
 mkdir -p "$TARGET_DIR/boot" "$TARGET_DIR/ora"
 
+# Bluetooth pairings: BlueZ keeps them in /var/lib/bluetooth, which has to be writable and
+# allow ":" in names (the ORA partition is exFAT), so it lives in /tmp. S39bluetooth
+# restores it from /ora/system/bluetooth.tar, which ora saves after each change.
+rm -rf "$TARGET_DIR/var/lib/bluetooth"
+mkdir -p "$TARGET_DIR/var/lib"
+ln -sfn /tmp/bluetooth "$TARGET_DIR/var/lib/bluetooth"
+
 # Nothing logs in, and nothing should start a console on the screen.
 rm -f "$TARGET_DIR/etc/init.d/S50getty"

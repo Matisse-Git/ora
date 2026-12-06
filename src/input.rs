@@ -7,7 +7,7 @@
 use sdl2::controller::{Axis, Button as Pad, GameController};
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
-use sdl2::{GameControllerSubsystem, JoystickSubsystem};
+use sdl2::{GameControllerSubsystem, HapticSubsystem, JoystickSubsystem};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -86,7 +86,26 @@ pub struct Input {
     pub stick_nav: bool,
     /// How far a stick moves before it counts, 0 to 1.
     pub dead_zone: f32,
+    /// Vibration motors that aren't a controller (the RP5's spmi_haptics), opened the
+    /// first time a game rumbles.
+    haptic: Option<HapticSubsystem>,
+    motors: Option<Vec<Motor>>,
+    /// The last strengths sent to the motors, and when.
+    rumble_sent: ([u16; 2], Option<Instant>),
 }
+
+/// An open SDL haptic device.
+struct Motor(*mut sdl2::sys::SDL_Haptic);
+
+impl Drop for Motor {
+    fn drop(&mut self) {
+        unsafe { sdl2::sys::SDL_HapticClose(self.0) };
+    }
+}
+
+/// How long one rumble request lasts; requests are renewed well before then.
+const RUMBLE_MS: u32 = 2000;
+const RUMBLE_RENEW: Duration = Duration::from_millis(1000);
 
 fn key(k: Keycode) -> Option<Button> {
     Some(match k {
@@ -133,6 +152,7 @@ fn pad(b: Pad) -> Option<Button> {
 impl Input {
     pub fn new(gc: GameControllerSubsystem) -> Input {
         let joy = gc.sdl().joystick().ok();
+        let haptic = gc.sdl().haptic().ok();
         Input {
             gc,
             joy,
@@ -144,6 +164,9 @@ impl Input {
             power: None,
             stick_nav: true,
             dead_zone: 0.15,
+            haptic,
+            motors: None,
+            rumble_sent: ([0; 2], None),
         }
     }
 
@@ -366,6 +389,69 @@ impl Input {
                 self.held = Some((b, t0, now));
             }
         }
+    }
+
+    /// Runs the motors as hard as the game asks (strong, weak; 0 stops them): through
+    /// every controller that can rumble, and every other vibration motor.
+    pub fn rumble(&mut self, r: [u16; 2], now: Instant) {
+        let (last, at) = self.rumble_sent;
+        let renew = r != [0; 2] && at.map_or(true, |t| now - t >= RUMBLE_RENEW);
+        if r == last && !renew {
+            return;
+        }
+        self.rumble_sent = (r, Some(now));
+        for p in &mut self.pads {
+            if p.has_rumble() {
+                let _ = p.set_rumble(r[0], r[1], RUMBLE_MS);
+            }
+        }
+        if self.motors.is_none() && r != [0; 2] {
+            self.motors = Some(self.open_motors());
+        }
+        let strength = r[0].max(r[1]) as f32 / 65535.0;
+        for m in self.motors.iter().flatten() {
+            unsafe {
+                if strength > 0.0 {
+                    sdl2::sys::SDL_HapticRumblePlay(m.0, strength, RUMBLE_MS);
+                } else {
+                    sdl2::sys::SDL_HapticRumbleStop(m.0);
+                }
+            }
+        }
+    }
+
+    /// Every haptic device that isn't one of the controllers already rumbling.
+    fn open_motors(&self) -> Vec<Motor> {
+        use sdl2::sys::*;
+        let mut out = Vec::new();
+        if self.haptic.is_none() {
+            return out;
+        }
+        let pads: Vec<String> = self.pads.iter().map(|p| p.name()).collect();
+        for i in 0..unsafe { SDL_NumHaptics() } {
+            let name = unsafe {
+                let n = SDL_HapticName(i);
+                if n.is_null() {
+                    String::new()
+                } else {
+                    std::ffi::CStr::from_ptr(n).to_string_lossy().into_owned()
+                }
+            };
+            if pads.contains(&name) {
+                continue;
+            }
+            let h = unsafe { SDL_HapticOpen(i) };
+            if h.is_null() {
+                continue;
+            }
+            let m = Motor(h);
+            if unsafe { SDL_HapticRumbleSupported(h) } == 1 && unsafe { SDL_HapticRumbleInit(h) } == 0
+            {
+                eprintln!("ora: vibration motor \"{name}\"");
+                out.push(m);
+            }
+        }
+        out
     }
 
     pub fn repeating(&self) -> bool {

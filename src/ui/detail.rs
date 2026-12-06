@@ -130,6 +130,15 @@ impl App {
         (panel, out, tlines, blines)
     }
 
+    /// A tap: focuses the button under it. Some(true) if that already had the focus.
+    pub(super) fn detail_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        let (_, btns, _, _) = self.detail_layout();
+        let i = btns.iter().position(|b| b.1.contains(x, y))?;
+        let was = self.detail.focus == i;
+        self.detail.focus = i;
+        Some(was)
+    }
+
     pub(super) fn detail_update(&mut self) {
         let (_, btns, _, _) = self.detail_layout();
         let f = self.detail.focus.min(btns.len() - 1);

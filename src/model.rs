@@ -191,6 +191,28 @@ impl Model {
     }
 
     /// Where game `g` keeps a save file: `ext` is `srm`, `resume`, `state3` and so on.
+    /// Where a game's box art goes: `<games>/../art/<console id>/<file name>.png`, beside
+    /// the games folder (`/ora/art` on the handheld).
+    pub fn cover_file(&self, g: usize) -> Option<PathBuf> {
+        let game = &self.games[g];
+        let stem = game.path.as_deref()?.file_stem()?;
+        let dir = self.games_dir.as_deref()?.parent()?.join("art");
+        let mut name = stem.to_os_string();
+        name.push(".png");
+        Some(dir.join(self.consoles[game.console].id).join(name))
+    }
+
+    /// Shows the game's box art if it has some. Returns true if it does.
+    pub fn find_cover(&mut self, g: usize) -> bool {
+        match self.cover_file(g).filter(|p| p.is_file()) {
+            Some(p) => {
+                self.games[g].art.cover = crate::art::cover_id(&p);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn save_file(&self, g: usize, ext: &str) -> Option<PathBuf> {
         let game = &self.games[g];
         let stem = game
@@ -289,6 +311,7 @@ impl Model {
         }
         let mut played: Vec<(i64, usize)> = Vec::new();
         for g in 0..m.games.len() {
+            m.find_cover(g);
             m.read_saves(g);
             let newest = ["srm", "resume"]
                 .iter()
@@ -350,6 +373,7 @@ impl Model {
             kind: Kind::Star,
             hue,
             flip,
+            cover: 0,
         };
         games[0].saves[0] = Some(Save {
             at: now - 60 * 17,
@@ -385,6 +409,7 @@ impl Model {
                     kind: kinds[rng.below(6)],
                     hue: (rng.below(12) * 30) as f32,
                     flip: rng.below(2) == 1,
+                    cover: 0,
                 };
                 let genre = GENRES[rng.below(GENRES.len())];
                 let year = 1985 + rng.below(20) as u16;
@@ -637,6 +662,7 @@ fn art_for(title: &str) -> ArtSpec {
         kind: kinds[(h % 6) as usize],
         hue: ((h >> 8) % 12 * 30) as f32,
         flip: (h >> 16) & 1 == 1,
+        cover: 0,
     }
 }
 

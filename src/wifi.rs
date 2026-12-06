@@ -109,6 +109,11 @@ fn run(rx: Receiver<Cmd>, state: Arc<Mutex<State>>, on: bool) {
     set(&|s| {
         s.available = true;
         s.on = on;
+        // ORA_ONLINE starts joined, for trying what needs the internet.
+        if on && std::env::var("ORA_ONLINE").is_ok() {
+            s.connected = Some("Lantern 5G".to_string());
+            s.ip = Some("192.168.1.20".to_string());
+        }
     });
     let mut pending: Option<(String, bool, Instant)> = None;
     loop {

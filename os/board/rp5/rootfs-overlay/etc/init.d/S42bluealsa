@@ -1,0 +1,18 @@
+#!/bin/sh
+# bluez-alsa: plays the "bluealsa" ALSA device to Bluetooth headphones and speakers.
+# ora opens that device for game sound while headphones are connected.
+
+DAEMON=/usr/bin/bluealsa
+PIDFILE=/var/run/bluealsa.pid
+
+case "$1" in
+start)
+	[ -x "$DAEMON" ] || exit 0
+	start-stop-daemon --start --background --make-pidfile --pidfile "$PIDFILE" \
+		--exec "$DAEMON" -- -p a2dp-source
+	;;
+stop)
+	start-stop-daemon --stop --quiet --pidfile "$PIDFILE" --exec "$DAEMON"
+	;;
+esac
+exit 0

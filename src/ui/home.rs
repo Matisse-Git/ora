@@ -114,6 +114,30 @@ impl App {
         }
     }
 
+    /// A tap: focuses what is under it. Some(true) if that already had the focus.
+    pub(super) fn home_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        if self.m.games.is_empty() {
+            return self.rescan_rect().contains(x, y).then_some(true);
+        }
+        for band in 0..3 {
+            for i in 0..self.band_len(band) {
+                if !self.home_rect(band, i, false).contains(x, y) {
+                    continue;
+                }
+                let was = self.home.band == band && self.home.idx[band] == i;
+                if !was {
+                    self.home.band = band;
+                    self.home.idx[band] = i;
+                    self.home.seen[band] = true;
+                    self.moved();
+                    self.home_scroll();
+                }
+                return Some(was);
+            }
+        }
+        None
+    }
+
     /// Called when Home becomes the screen. `first` is the very first frame after boot.
     pub(super) fn home_enter(&mut self, first: bool) {
         if first {
@@ -542,6 +566,7 @@ impl App {
         self.lib = super::LibState::new();
         self.detail = super::DetailState::new();
         self.home_enter(true);
+        self.covers_new_games();
         self.m.games.len()
     }
 

@@ -18,6 +18,7 @@
 //! `ora --1x --press Down,Right,A --shot out.png` presses each button 300 ms apart once
 //! the splash is done, waits for everything to settle, saves the frame and quits.
 //! `--at 900` saves the frame that many milliseconds after the last press instead.
+//! `Tap:x:y` in the list taps there (in the 1920×1080 frame).
 
 mod anim;
 mod art;
@@ -27,6 +28,9 @@ mod input;
 mod model;
 mod platform;
 mod retro;
+mod boxart;
+mod bt;
+mod power;
 mod share;
 mod store;
 mod text;
@@ -127,6 +131,11 @@ fn main() -> Result<(), String> {
     } else {
         0
     };
+    let touch_rotate = touch_rotation(rotate);
+    // A mouse stands in for a finger on a PC.
+    if !device {
+        sdl2::hint::set("SDL_MOUSE_TOUCH_EVENTS", "1");
+    }
     let mut wb = video.window("ora", w, h);
     wb.position_centered().resizable().allow_highdpi();
     if full {
@@ -203,6 +212,24 @@ fn main() -> Result<(), String> {
                     win_event: WindowEvent::SizeChanged(..) | WindowEvent::Resized(..),
                     ..
                 } => app.g.update_scale(),
+                Event::FingerDown {
+                    finger_id, x, y, ..
+                } => {
+                    let (fx, fy) = ui::to_frame(*x, *y, touch_rotate);
+                    app.touch(ui::TouchEv::Down(*finger_id, fx, fy));
+                }
+                Event::FingerMotion {
+                    finger_id, x, y, ..
+                } => {
+                    let (fx, fy) = ui::to_frame(*x, *y, touch_rotate);
+                    app.touch(ui::TouchEv::Move(*finger_id, fx, fy));
+                }
+                Event::FingerUp {
+                    finger_id, x, y, ..
+                } => {
+                    let (fx, fy) = ui::to_frame(*x, *y, touch_rotate);
+                    app.touch(ui::TouchEv::Up(*finger_id, fx, fy));
+                }
                 _ => input.event(&e, now, &mut presses),
             }
         }
@@ -214,6 +241,10 @@ fn main() -> Result<(), String> {
                 match script.pop() {
                     Some(Step::Press(b)) => presses.push(input::Press { b, repeat: false }),
                     Some(Step::Debug(k)) => app.debug(&k),
+                    Some(Step::Tap(x, y)) => {
+                        app.touch(ui::TouchEv::Down(0, x, y));
+                        app.touch(ui::TouchEv::Up(0, x, y));
+                    }
                     None => {}
                 }
                 last_step = now;
@@ -231,6 +262,7 @@ fn main() -> Result<(), String> {
         let dt = (now - last).as_secs_f32().min(0.05);
         last = now;
         busy = app.update(dt, input.repeating());
+        input.rumble(app.rumble(), now);
         let t0 = Instant::now();
         app.draw(true);
         if fps {
@@ -320,13 +352,33 @@ fn rotation(w: u32, h: u32) -> u32 {
     }
 }
 
+/// How touches turn: like the picture, unless `ora.touch_rotate=` on the kernel command line
+/// or `ORA_TOUCH_ROTATE` says otherwise (for a panel whose touch layer is mounted turned).
+fn touch_rotation(rotate: u32) -> u32 {
+    let cmdline = std::fs::read_to_string("/proc/cmdline").unwrap_or_default();
+    cmdline
+        .split_whitespace()
+        .find_map(|a| a.strip_prefix("ora.touch_rotate="))
+        .map(str::to_string)
+        .or_else(|| std::env::var("ORA_TOUCH_ROTATE").ok())
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|r| r % 90 == 0)
+        .unwrap_or(rotate)
+}
+
 enum Step {
     Press(input::Button),
     Debug(String),
+    /// `Tap:x:y`, a finger at x, y in the 1920×1080 frame.
+    Tap(f32, f32),
 }
 
 fn parse_step(s: &str) -> Option<Step> {
     let s = s.trim();
+    if let Some(t) = s.strip_prefix("Tap:") {
+        let (x, y) = t.split_once(':')?;
+        return Some(Step::Tap(x.parse().ok()?, y.parse().ok()?));
+    }
     // W waits one step (300 ms).
     if s == "W" {
         return Some(Step::Debug(s.to_string()));

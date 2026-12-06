@@ -29,6 +29,7 @@ const ENV_SET_HW_RENDER: c_uint = 14;
 const ENV_GET_VARIABLE: c_uint = 15;
 const ENV_SET_VARIABLES: c_uint = 16;
 const ENV_GET_VARIABLE_UPDATE: c_uint = 17;
+const ENV_GET_RUMBLE_INTERFACE: c_uint = 23;
 const ENV_SET_SUPPORT_NO_GAME: c_uint = 18;
 const ENV_GET_LIBRETRO_PATH: c_uint = 19;
 const ENV_GET_CORE_ASSETS_DIRECTORY: c_uint = 30;
@@ -141,6 +142,11 @@ struct Variable {
     value: *const c_char,
 }
 
+#[repr(C)]
+struct RumbleInterface {
+    set_rumble_state: unsafe extern "C" fn(c_uint, c_uint, u16) -> bool,
+}
+
 type EnvFn = unsafe extern "C" fn(c_uint, *mut c_void) -> bool;
 type VideoFn = unsafe extern "C" fn(*const c_void, c_uint, c_uint, usize);
 type SampleFn = unsafe extern "C" fn(i16, i16);
@@ -194,6 +200,8 @@ struct Shared {
     /// Core options: key to the chosen value (the first one offered, for now).
     vars: HashMap<String, CString>,
     av: Option<SystemAvInfo>,
+    /// How hard the first player's motors should run: strong, then weak.
+    rumble: [u16; 2],
 }
 
 static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
@@ -201,6 +209,19 @@ static SHARED: Mutex<Option<Shared>> = Mutex::new(None);
 fn with<R>(f: impl FnOnce(&mut Shared) -> R) -> Option<R> {
     let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     s.as_mut().map(f)
+}
+
+/// A core starting or stopping a motor: effect 0 is the strong one, 1 the weak one.
+unsafe extern "C" fn set_rumble(port: c_uint, effect: c_uint, strength: u16) -> bool {
+    if port != 0 || effect > 1 {
+        return false;
+    }
+    with(|s| s.rumble[effect as usize] = strength).is_some()
+}
+
+/// How hard the game wants the motors to run, strong then weak; zero when no game runs.
+pub fn rumble() -> [u16; 2] {
+    with(|s| s.rumble).unwrap_or_default()
 }
 
 unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
@@ -321,6 +342,10 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
             let mut av = s.av.unwrap_or_default();
             av.geometry = g;
             s.av = Some(av);
+            true
+        }
+        ENV_GET_RUMBLE_INTERFACE => {
+            (*(data as *mut RumbleInterface)).set_rumble_state = set_rumble;
             true
         }
         ENV_SET_SYSTEM_AV_INFO => {
@@ -463,6 +488,7 @@ impl Core {
                 username: CString::new("ora").unwrap(),
                 vars: HashMap::new(),
                 av: None,
+                rumble: [0; 2],
             });
         }
         match unsafe { Core::start(lib, rom, sram) } {

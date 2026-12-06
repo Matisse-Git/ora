@@ -48,6 +48,10 @@ impl RR {
         RR { x, y, w, h, r }
     }
 
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+
     /// Scaled about its center.
     pub fn scaled(self, k: f32) -> RR {
         let (cx, cy) = (self.x + self.w / 2.0, self.y + self.h / 2.0);

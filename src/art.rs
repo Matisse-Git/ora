@@ -1,5 +1,5 @@
-//! Placeholder pictures painted in code: game art, the blurred backdrop, console renders
-//! and icons. Real box art and console renders replace these later.
+//! Pictures painted in code: game art, the blurred backdrop, console renders and icons.
+//! A game's box art (see `boxart.rs`), when it has some, takes the painted art's place.
 
 use crate::vector::{icon, Img, Prim, Rgba};
 
@@ -19,6 +19,8 @@ pub struct ArtSpec {
     /// Hue rotation in degrees, for variety across the fake library.
     pub hue: f32,
     pub flip: bool,
+    /// The game's box art (`cover_id`), or 0 for the painted art.
+    pub cover: u32,
 }
 
 impl ArtSpec {
@@ -27,13 +29,48 @@ impl ArtSpec {
             kind,
             hue: 0.0,
             flip: false,
+            cover: 0,
         }
     }
 
     /// A stable key for caches.
-    pub fn key(&self) -> (Kind, i32, bool) {
-        (self.kind, self.hue as i32, self.flip)
+    pub fn key(&self) -> (Kind, i32, bool, u32) {
+        (self.kind, self.hue as i32, self.flip, self.cover)
     }
+}
+
+/// Box art files by id (`ArtSpec::cover`, from 1), so `ArtSpec` stays `Copy`.
+static COVERS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The id of a box art file, the same one each time for the same path.
+pub fn cover_id(p: &std::path::Path) -> u32 {
+    let mut v = COVERS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = v.iter().position(|q| q == p) {
+        return i as u32 + 1;
+    }
+    v.push(p.to_path_buf());
+    v.len() as u32
+}
+
+pub fn cover_path(id: u32) -> Option<std::path::PathBuf> {
+    let v = COVERS.lock().unwrap_or_else(|e| e.into_inner());
+    v.get((id as usize).checked_sub(1)?).cloned()
+}
+
+/// The box art, scaled to fill w×h (cropping what overflows), as linear-ish floats.
+fn cover_img(a: ArtSpec, w: usize, h: usize) -> Option<Img> {
+    let (sw, sh, px) = load_png(&cover_path(a.cover)?)?;
+    let (_, _, rgba) = crate::assets::cover(sw, sh, &px, w as u32, h as u32);
+    let mut img = Img::new(w, h);
+    for (p, c) in img.px.iter_mut().zip(rgba.chunks_exact(4)) {
+        *p = [
+            c[0] as f32 / 255.0,
+            c[1] as f32 / 255.0,
+            c[2] as f32 / 255.0,
+            1.0,
+        ];
+    }
+    Some(img)
 }
 
 /// Paints the art to fill `w`×`h`. Positions follow the CSS gradients of the v4 boards.
@@ -161,7 +198,10 @@ pub const BACKDROP_H: usize = 135;
 /// blurred 90, saturated 150% and dimmed to 55%. Computed at 1/8 scale.
 pub fn backdrop(a: ArtSpec) -> Vec<u8> {
     let (bw, bh) = (BACKDROP_W + 40, BACKDROP_H + 40);
-    let img = paint(a, bw, bh);
+    let cover = cover_img(a, bw, bh);
+    // Box art is far brighter and busier than the painted art, so it is dimmed further.
+    let (s, dim) = if cover.is_some() { (1.0f32, 0.26) } else { (1.5, 0.55) };
+    let img = cover.unwrap_or_else(|| paint(a, bw, bh));
     let mut ch: [Vec<f32>; 3] = [vec![0.0; bw * bh], vec![0.0; bw * bh], vec![0.0; bw * bh]];
     for (i, p) in img.px.iter().enumerate() {
         for k in 0..3 {
@@ -173,7 +213,6 @@ pub fn backdrop(a: ArtSpec) -> Vec<u8> {
             box_blur(c, bw, bh, 11);
         }
     }
-    let s = 1.5f32;
     let m = [
         0.213 + 0.787 * s,
         0.715 - 0.715 * s,
@@ -192,7 +231,7 @@ pub fn backdrop(a: ArtSpec) -> Vec<u8> {
             let (r, g, b) = (ch[0][i], ch[1][i], ch[2][i]);
             for row in 0..3 {
                 let v = (m[row * 3] * r + m[row * 3 + 1] * g + m[row * 3 + 2] * b).clamp(0.0, 1.0)
-                    * 0.55;
+                    * dim;
                 out.push((v * 255.0 + 0.5) as u8);
             }
             out.push(255);

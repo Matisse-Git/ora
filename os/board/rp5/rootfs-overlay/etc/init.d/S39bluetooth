@@ -1,0 +1,23 @@
+#!/bin/sh
+# Brings back Bluetooth pairings before bluetoothd (S40bluetoothd) starts, and saves them
+# on the way down. /var/lib/bluetooth points at /tmp/bluetooth (see post-build.sh); the
+# copy that lasts is /ora/system/bluetooth.tar, which ora also writes after each change.
+
+SAVED=/ora/system/bluetooth.tar
+
+case "$1" in
+start)
+	mkdir -p /tmp/bluetooth
+	chmod 700 /tmp/bluetooth
+	[ -f "$SAVED" ] && tar -xf "$SAVED" -C /tmp/bluetooth 2>/dev/null
+	# Classic controllers need the HID protocol; BLE ones go through uhid.
+	modprobe hidp 2>/dev/null
+	;;
+stop)
+	if [ -d /ora/system ] && [ -n "$(ls -A /tmp/bluetooth 2>/dev/null)" ]; then
+		tar -cf "$SAVED.part" -C /tmp/bluetooth . && mv "$SAVED.part" "$SAVED"
+		sync
+	fi
+	;;
+esac
+exit 0

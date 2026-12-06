@@ -147,7 +147,7 @@ fn set(phase: &Mutex<Phase>, p: Phase) {
 }
 
 /// curl, quiet but failing on HTTP errors, following GitHub's redirects to its storage.
-fn curl(url: &str) -> std::process::Command {
+pub(crate) fn curl(url: &str) -> std::process::Command {
     let mut c = std::process::Command::new("curl");
     c.args(["-fsSL", "--retry", "3", "--connect-timeout", "15", url]);
     c

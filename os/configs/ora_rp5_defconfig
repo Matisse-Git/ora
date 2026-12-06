@@ -63,6 +63,15 @@ BR2_PACKAGE_WIRELESS_REGDB=y
 BR2_PACKAGE_IW=y
 BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ORA_PATH)/board/rp5/busybox.fragment"
 
+# Bluetooth controllers and headphones: BlueZ, which ora drives with bluetoothctl
+# (src/bt.rs), and bluez-alsa, whose "bluealsa" ALSA device plays to headphones.
+BR2_PACKAGE_BLUEZ5_UTILS=y
+BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
+BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_AUDIO=y
+BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y
+BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HOG=y
+BR2_PACKAGE_BLUEZ_ALSA=y
+
 # Software updates: curl downloads them from GitHub over HTTPS (src/update.rs)
 BR2_PACKAGE_OPENSSL=y
 BR2_PACKAGE_LIBCURL=y

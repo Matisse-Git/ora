@@ -128,6 +128,16 @@ impl App {
         self.moved();
     }
 
+    /// A tap: focuses the box under it. Some(true) if that already had the focus.
+    pub(super) fn lib_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        let i = (0..self.lib.games.len()).find(|&i| self.lib_rect(i, false).contains(x, y))?;
+        let was = self.lib.focus == i;
+        if !was {
+            self.lib_focus(i);
+        }
+        Some(was)
+    }
+
     fn lib_focus(&mut self, i: usize) {
         self.lib.focus = i;
         self.lib.memory.insert(self.lib.shelf, i);

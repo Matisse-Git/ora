@@ -307,6 +307,20 @@ impl App {
         self.ring_target = Some(rects[row][col].1.scaled(1.05));
     }
 
+    /// A tap on a key presses it at once.
+    pub(super) fn keys_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        let k = self.keys()?;
+        let rects = k.rects(SHEET_Y);
+        for (row, keys) in rects.iter().enumerate() {
+            if let Some(col) = keys.iter().position(|(_, r)| r.contains(x, y)) {
+                k.row = row;
+                k.col = col;
+                return Some(true);
+            }
+        }
+        None
+    }
+
     pub(super) fn keys_step(&mut self) -> bool {
         let now = self.now;
         match self.keys() {

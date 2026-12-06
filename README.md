@@ -84,6 +84,9 @@ This waits for the boot splash, presses each button 300 ms apart, waits for ever
 settle, saves the frame and quits.
 
 - `W` in the list waits one step, and `F3` / `F4` press those debug keys.
+- `Tap:x:y` in the list taps there, in the 1920×1080 frame. A mouse click is a tap too.
+- `ORA_ONLINE=1` starts the made-up Wi-Fi joined, for what needs the internet (box art,
+  updates).
 - `--at 900` saves the frame 900 ms after the last press instead of waiting for things to
   settle. Without `--press`, it counts from start, which is how to catch the splash midway.
 
@@ -105,10 +108,13 @@ settle, saves the frame and quits.
   - The ring draws itself, the wordmark rises, the backdrop blooms, and the ring becomes
     Home's focus ring.
 - **Settings**
-  - Display, Sound, Wi-Fi, Controls, Storage and System on L1 / R1, with a sliding tab pill.
+  - Display, Sound, Wi-Fi, Bluetooth, Controls, Performance, Storage and System on L1 / R1,
+    with a sliding tab pill.
   - Display: brightness, dim screen, sleep, battery percentage. Sound: volume. Controls:
-    whether the stick moves focus, and its dead zone. Storage: the card's free space, adding
-    games over Wi-Fi, rescan. System: console names by region, time zone, 24-hour clock, the
+    whether the stick moves focus, its dead zone, and vibration. Performance: Battery saver,
+    Balanced or Max (CPU governor and top speed, GPU governor), and the fan Quiet, Auto or
+    Cool (moves the thermal trip points the kernel runs the fan by). Storage: the card's free
+    space, adding games over Wi-Fi, box art, rescan. System: console names by region, time zone, 24-hour clock, the
     date and time by hand, software update, versions.
   - Add games over Wi-Fi: a sheet with a QR code and address; the page it serves sends files
     into the right console's folder, with progress on both ends.
@@ -118,11 +124,14 @@ settle, saves the frame and quits.
     password keyboard (A types, B deletes, X changes case, Y shows the password, Start joins),
     hidden networks by name, and Forget. On Windows the networks are made up: eight characters
     or more join.
+  - Bluetooth: paired, connected and nearby devices; A pairs and connects, and a connected
+    one opens Disconnect and Forget. Game sound moves to headphones while they're connected
+    (bluez-alsa), and back. On Windows the devices are made up.
   - Every setting is saved and comes back at the next start.
 - **Playing**
   - The art grows into the game's frame while the core starts, then the game fades in.
   - Software-rendered libretro cores, with sound paced to the audio queue and the volume
-    setting applied.
+    setting applied, and rumble through the controller and the RP5's vibration motor.
   - Screen modes: Pixel perfect (whole-number scale), Fit and Fill, the last two scaled
     sharp-bilinear.
   - Home opens the Quick menu: Resume, Save, Load, Volume, Brightness, Screen, Settings, Quit.
@@ -146,24 +155,33 @@ settle, saves the frame and quits.
   - The status pill (with the battery percentage when low or turned on), hint bar and toasts.
   - One focus ring that glides between items on the v4 springs.
   - Battery saver.
+  - Touch: a tap focuses, a tap on what has the focus does what A does, a drag moves the
+    focus like the D-pad, and a swipe in from the left edge goes back. `ora.touch_rotate=`
+    on the kernel command line turns touches if the panel's touch layer is mounted turned.
+- **Box art**
+  - From libretro's thumbnails (no account), matched loosely by name: once online, after
+    games arrive, and from Settings › Storage. Saved to `art/<console>/` beside the games
+    folder (`/ora/art` on the handheld), where your own PNGs also work. Art that isn't the
+    tile's shape sits whole over a blurred fill of itself.
 
 Everything moves on the v4 springs: snap (k 700, c 41), glide (k 600, c 49) and bounce
 (k 900, c 30). Held D-pad repeats after 380 ms, then every 90 ms, then every 60 ms after a
 second. When nothing moves, ora sleeps until the next input.
 
 The made-up library has 422 generated games across seven consoles, with art painted in code.
-A real library gets the same painted art until there is box art.
+A real library gets the same painted art until its box art arrives.
 
 ## Not yet
 
-- **Interface:** the light theme, button maps, Bluetooth, and touch.
-- **Device:** Wi-Fi, sleep, updates and adding games are built but not yet tried on the RP5.
-- **Games:** box art, core options, multi-disc switching, OpenGL cores (so N64), and switching
-  between speakers and headphones.
+- **Interface:** the light theme and button maps.
+- **Device:** sleep, updates, Bluetooth, touch, rumble and the fan profiles are built but not
+  yet tried on the RP5.
+- **Games:** core options, multi-disc switching, OpenGL cores (so N64), and switching
+  between the speakers and the headphone jack.
 
 ## Art
 
-- **Game art:** painted in `src/art.rs` for now.
+- **Game art:** box art (see above), or else painted in `src/art.rs`.
 - **Console renders:** drawn stand-ins. A transparent PNG at `assets/consoles/<id>.png`
   replaces one. The ids are `nes`, `genesis`, `gb`, `snes`, `ps1`, `n64` and `gba`.
 - **Font:** Figtree, under the SIL Open Font License (`assets/fonts/OFL.txt`).

@@ -416,6 +416,36 @@ impl App {
     }
 
     /// Starts the core for the launched game.
+    /// The game's sound, at its rate, to wherever sound goes now (see `sound_follow`).
+    pub(super) fn open_sound(&self, rate: f64) -> Option<AudioQueue<i16>> {
+        self.audio.as_ref().and_then(|a| {
+            let want = AudioSpecDesired {
+                freq: Some(rate.round() as i32),
+                channels: Some(2),
+                samples: Some(512),
+            };
+            a.open_queue::<i16, _>(None, &want)
+                .map_err(|e| eprintln!("ora: no sound: {e}"))
+                .ok()
+        })
+    }
+
+    /// Opens the running game's sound again, where sound goes now; it plays on only if
+    /// the game is on screen.
+    pub(super) fn sound_reopen(&mut self) {
+        let playing = self.screen == Screen::Game && !self.ov_open;
+        let Some(rate) = self.play.run.as_ref().map(|r| r.core.sample_rate) else {
+            return;
+        };
+        let q = self.open_sound(rate);
+        if let (Some(q), true) = (&q, playing) {
+            q.resume();
+        }
+        if let Some(r) = self.play.run.as_mut() {
+            r.queue = q;
+        }
+    }
+
     fn core_start(&mut self, g: usize) {
         let started = self.core_path(g).and_then(|lib| {
             let game = &self.m.games[g];
@@ -453,16 +483,7 @@ impl App {
                 }
             }
         }
-        let queue = self.audio.as_ref().and_then(|a| {
-            let want = AudioSpecDesired {
-                freq: Some(core.sample_rate.round() as i32),
-                channels: Some(2),
-                samples: Some(512),
-            };
-            a.open_queue::<i16, _>(None, &want)
-                .map_err(|e| eprintln!("ora: no sound: {e}"))
-                .ok()
-        });
+        let queue = self.open_sound(core.sample_rate);
         if let Some(q) = &queue {
             q.resume();
         }
@@ -640,6 +661,26 @@ impl App {
         let p = self.m.save_file(g, ext)?;
         let png = p.with_extension(format!("{ext}.png"));
         png.exists().then_some(png)
+    }
+
+    /// A tap on the Quick menu or its save slots: focuses what is under it. Some(true) if
+    /// that already had the focus.
+    pub(super) fn quick_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        if let Some(s) = &mut self.play.slots {
+            if s.saved.is_some() {
+                return None;
+            }
+            let i = (0..s.list.len()).find(|&i| slot_rect(i, 0.0).contains(x, y))?;
+            let was = s.focus == i;
+            s.focus = i;
+            s.confirm = None;
+            return Some(was);
+        }
+        let i = (0..8).find(|&i| tile(i, 0.0).contains(x, y))?;
+        let was = self.play.focus == i;
+        self.play.focus = i;
+        self.play.col = SPANS[i].1;
+        Some(was)
     }
 
     pub(super) fn quick_open(&mut self) {

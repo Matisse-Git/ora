@@ -40,6 +40,8 @@ pub enum SheetFor {
     Power,
     /// The network in `App::net_sheet`.
     Network,
+    /// The Bluetooth device in `App::bt_mac`.
+    Device,
     /// Setting the date and time by hand.
     Clock,
 }
@@ -99,7 +101,7 @@ impl App {
         self.ov_vis.set(false);
     }
 
-    fn sheet_open(&mut self, what: SheetFor, title: &str, cards: Vec<Card>) {
+    pub(super) fn sheet_open(&mut self, what: SheetFor, title: &str, cards: Vec<Card>) {
         self.overlay_show(Overlay::Sheet(Sheet {
             what,
             title: title.to_string(),
@@ -352,6 +354,14 @@ impl App {
                 }
             }
             Id::PowerOff => self.shut_down(false),
+            Id::BtDisconnect => {
+                self.bt.send(crate::bt::Cmd::Disconnect(self.bt_mac.clone()));
+                self.overlay_close();
+            }
+            Id::BtForget => {
+                self.bt.send(crate::bt::Cmd::Forget(self.bt_mac.clone()));
+                self.overlay_close();
+            }
             Id::Forget => {
                 let ssid = self.net_sheet.clone();
                 self.wifi.send(Cmd::Forget(ssid.clone()));
@@ -382,6 +392,29 @@ impl App {
         self.go(super::Screen::Home);
         self.home_enter(true);
         self.splash_start();
+    }
+
+    /// A tap on a sheet or dialog: focuses what is under it. Some(true) if that already
+    /// had the focus. The keyboard types at once.
+    pub(super) fn overlay_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        match &mut self.ov {
+            Some(Overlay::Keys(_)) => self.keys_tap(x, y),
+            Some(Overlay::Alert(a)) => {
+                let (_, b) = alert_rects();
+                let i = b.iter().position(|r| r.contains(x, y))?;
+                let was = a.focus == i;
+                a.focus = i;
+                Some(was)
+            }
+            Some(Overlay::Sheet(s)) => {
+                let (_, rects) = s.layout();
+                let i = rects.iter().position(|r| r.contains(x, y))?;
+                let was = s.focus == i;
+                s.focus = i;
+                Some(was)
+            }
+            Some(Overlay::AddGames(_)) | None => None,
+        }
     }
 
     pub(super) fn overlay_update(&mut self) {

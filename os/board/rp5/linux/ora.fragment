@@ -6,3 +6,5 @@ CONFIG_INITRAMFS_SOURCE=""
 # The GPU's firmware, copied into the kernel tree by os/external.mk.
 CONFIG_EXTRA_FIRMWARE="qcom/a650_gmu.bin qcom/a650_sqe.fw qcom/sm8250/a650_zap.mbn"
 CONFIG_EXTRA_FIRMWARE_DIR="external-firmware"
+# Fan profiles (Settings › Performance) move the thermal zones' active trip points.
+CONFIG_THERMAL_WRITABLE_TRIPS=y

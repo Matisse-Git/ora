@@ -1,7 +1,9 @@
 //! ora's screens. One `App` owns the renderer, the library and every screen's state;
 //! each screen adds its own `impl App` block in its file.
 
+mod bluetooth;
 mod cards;
+mod covers;
 mod detail;
 mod home;
 mod addgames;
@@ -11,6 +13,9 @@ mod overlay;
 mod play;
 mod settings;
 mod splash;
+mod touch;
+
+pub use touch::{to_frame, TouchEv};
 
 use crate::anim::{Fade, RectSpring, Spring, BOUNCE, SNAP};
 use crate::art::{ArtSpec, Icon, Kind as ArtKind};
@@ -168,8 +173,18 @@ pub struct App {
     net_at: Instant,
     /// The network the network sheet is about.
     net_sheet: String,
+    bt: crate::bt::Bt,
+    /// The Bluetooth thread's state, copied with the Wi-Fi's.
+    bt_st: crate::bt::State,
+    /// The device the device sheet is about.
+    bt_mac: String,
+    /// The headphones sound goes to, if any.
+    sound_to: Option<String>,
+    touch: touch::Touch,
     /// Software updates.
     updater: crate::update::Updater,
+    /// Box art downloads.
+    covers: covers::Covers,
     /// When the last update check started, and the build already announced.
     update_checked: Option<Instant>,
     update_told: u32,
@@ -218,7 +233,10 @@ impl App {
         m.fav_only = conf.flag("favorites_only", false);
         platform::set_time_zone(settings.time_zone());
         platform::set_brightness(settings.level(Id::Brightness));
+        crate::power::set_performance(settings.choice(Id::Performance));
+        crate::power::set_fan(settings.choice(Id::Fan));
         let wifi = Wifi::start(settings.wifi_on());
+        let bt = crate::bt::Bt::start(settings.bt_on());
         let first = m
             .recent
             .first()
@@ -284,7 +302,13 @@ impl App {
             wifi,
             net_at: now,
             net_sheet: String::new(),
+            bt_st: bt.state(),
+            bt,
+            bt_mac: String::new(),
+            sound_to: None,
+            touch: Default::default(),
             updater: crate::update::Updater::new(),
+            covers: covers::Covers::new(),
             update_checked: None,
             update_told: 0,
             online_since: None,
@@ -462,6 +486,15 @@ impl App {
         }
     }
 
+    /// How hard the game wants the motors to run, while it is on screen and vibration is on.
+    pub fn rumble(&self) -> [u16; 2] {
+        if self.screen == Screen::Game && !self.ov_open && self.settings.vibration() {
+            crate::retro::rumble()
+        } else {
+            [0; 2]
+        }
+    }
+
     /// The left stick and dead zone settings, for the input.
     pub fn stick_settings(&self) -> (bool, f32) {
         (self.settings.stick_nav(), self.settings.dead_zone())
@@ -540,6 +573,8 @@ impl App {
             self.net_at = self.now;
             self.net = self.wifi.state();
             self.online_check();
+            self.covers_update();
+            self.bt_update();
         }
         if self.conf_dirty.is_some_and(|t| self.now - t > Duration::from_secs(1)) {
             self.save_now();

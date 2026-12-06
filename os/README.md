@@ -134,9 +134,12 @@ Put the card in a PC and open `ORA`. Games go in `games`, one folder per console
 
 ## Not yet
 
-Bluetooth, box art, N64 games (they need OpenGL), and switching between the speakers and
-headphones: for now both play. Wi-Fi, suspend and updates are built but not yet tried on
-the RP5.
+N64 games (they need OpenGL), and switching between the speakers and the headphone jack:
+for now both play. Suspend, updates, Bluetooth, touch, rumble and the fan profiles are built
+but not yet tried on the RP5.
+
+Bluetooth pairings are kept in `ORA/system/bluetooth.tar` (BlueZ's folder names have `:` in
+them, which exFAT can't hold), and box art in `ORA/art/<console>/`.
 
 ## Where things are
 

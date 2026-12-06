@@ -12,8 +12,8 @@ use std::time::Instant;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Key {
     /// Game art at a pixel size.
-    Art((art::Kind, i32, bool), u32, u32),
-    Backdrop((art::Kind, i32, bool)),
+    Art((art::Kind, i32, bool, u32), u32, u32),
+    Backdrop((art::Kind, i32, bool, u32)),
     /// Console render at a pixel size.
     Console(usize, u32, u32),
     Icon(Icon, u32),
@@ -229,7 +229,12 @@ impl Assets {
 
 fn run(job: Job) -> (u32, u32, Vec<u8>) {
     match job {
-        Job::Art(a, w, h) => (w, h, art::paint(a, w as usize, h as usize).to_rgba8()),
+        Job::Art(a, w, h) => {
+            if let Some(png) = art::cover_path(a.cover).as_deref().and_then(art::load_png) {
+                return boxart(png, w, h);
+            }
+            (w, h, art::paint(a, w as usize, h as usize).to_rgba8())
+        }
         Job::Backdrop(a) => (
             art::BACKDROP_W as u32,
             art::BACKDROP_H as u32,
@@ -252,8 +257,56 @@ fn run(job: Job) -> (u32, u32, Vec<u8>) {
     }
 }
 
+/// Box art in a w×h tile. Art about the tile's shape fills it; any other shape sits whole
+/// in the middle, over a dimmed, blurred fill of itself.
+fn boxart((sw, sh, px): (u32, u32, Vec<u8>), w: u32, h: u32) -> (u32, u32, Vec<u8>) {
+    let ratio = (sw as f32 / sh as f32) / (w as f32 / h as f32);
+    if (0.88..=1.14).contains(&ratio) {
+        return cover(sw, sh, &px, w, h);
+    }
+    // The fill: the art cropped to a tiny tile (the box filter blurs it), scaled back up.
+    let (tw, th) = ((w / 24).max(2), (h / 24).max(2));
+    let (_, _, tiny) = cover(sw, sh, &px, tw, th);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let fy = ((y as f32 + 0.5) / h as f32 * th as f32 - 0.5).clamp(0.0, (th - 1) as f32);
+        let (y0, ky) = (fy.floor() as u32, fy.fract());
+        let y1 = (y0 + 1).min(th - 1);
+        for x in 0..w {
+            let fx = ((x as f32 + 0.5) / w as f32 * tw as f32 - 0.5).clamp(0.0, (tw - 1) as f32);
+            let (x0, kx) = (fx.floor() as u32, fx.fract());
+            let x1 = (x0 + 1).min(tw - 1);
+            let at = |xx: u32, yy: u32, c: usize| tiny[((yy * tw + xx) * 4) as usize + c] as f32;
+            for c in 0..3 {
+                let top = at(x0, y0, c) * (1.0 - kx) + at(x1, y0, c) * kx;
+                let bot = at(x0, y1, c) * (1.0 - kx) + at(x1, y1, c) * kx;
+                out.push(((top * (1.0 - ky) + bot * ky) * 0.45) as u8);
+            }
+            out.push(255);
+        }
+    }
+    // The art itself, whole, a little in from the edges.
+    let (iw, ih) = ((w as f32 * 0.92) as u32, (h as f32 * 0.92) as u32);
+    let (_, _, front) = fit(sw, sh, &px, iw, ih);
+    let (ox, oy) = ((w - iw) / 2, (h - ih) / 2);
+    for y in 0..ih {
+        for x in 0..iw {
+            let s = ((y * iw + x) * 4) as usize;
+            let a = front[s + 3] as u32;
+            if a == 0 {
+                continue;
+            }
+            let d = (((y + oy) * w + x + ox) * 4) as usize;
+            for c in 0..3 {
+                out[d + c] = ((front[s + c] as u32 * a + out[d + c] as u32 * (255 - a)) / 255) as u8;
+            }
+        }
+    }
+    (w, h, out)
+}
+
 /// Scales a picture to fill w×h, cropping what overflows, with a box filter.
-fn cover(sw: u32, sh: u32, src: &[u8], w: u32, h: u32) -> (u32, u32, Vec<u8>) {
+pub fn cover(sw: u32, sh: u32, src: &[u8], w: u32, h: u32) -> (u32, u32, Vec<u8>) {
     let k = (w as f32 / sw as f32).max(h as f32 / sh as f32);
     let (cx, cy) = (
         (sw as f32 * k - w as f32) / 2.0,

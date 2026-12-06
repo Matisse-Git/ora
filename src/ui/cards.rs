@@ -37,6 +37,11 @@ pub enum Id {
     WifiOn,
     /// A network in the Wi-Fi tab, by its place in the list.
     Net(u8),
+    /// A Bluetooth device, by its place in the list.
+    Dev(u8),
+    BtOn,
+    BtDisconnect,
+    BtForget,
     JoinOther,
     /// Something only shown: a status, a version.
     Info,
@@ -44,6 +49,10 @@ pub enum Id {
     Forget,
     StickFocus,
     DeadZone,
+    Vibration,
+    Performance,
+    Fan,
+    BoxArt,
     Card,
     Rescan,
     ConsoleNames,

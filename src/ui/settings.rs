@@ -10,9 +10,11 @@ use crate::gfx::{black, white, RR, W};
 use crate::input::{Button, Press};
 use crate::model::{Model, Sort};
 use crate::platform;
+use crate::power;
 use crate::store::Conf;
 use crate::text::{self, Style};
 use crate::update::Phase;
+use crate::bt;
 use crate::wifi::{self, Cmd};
 use std::time::{Duration, Instant};
 
@@ -34,6 +36,7 @@ const CHIP: Style = Style {
 };
 
 const WIFI_TAB: usize = 2;
+const BT_TAB: usize = 3;
 /// Networks listed at most.
 const MAX_NETS: usize = 12;
 
@@ -164,6 +167,11 @@ pub struct SettingsState {
     /// What the Wi-Fi tab shows, to rebuild it only when that changes.
     wifi_shown: String,
     last_scan: Option<Instant>,
+    /// The Bluetooth devices behind `Id::Dev(i)`, by address.
+    devs: Vec<String>,
+    bt_shown: String,
+    /// The Bluetooth tab is open, so the thread scans.
+    bt_watch: bool,
 }
 
 fn zone_index(tz: Option<&str>) -> usize {
@@ -246,6 +254,10 @@ impl SettingsState {
                 vec![Card::switch(Id::WifiOn, "Wi-Fi", conf.flag("wifi", true))],
             ),
             (
+                "Bluetooth",
+                vec![Card::switch(Id::BtOn, "Bluetooth", conf.flag("bluetooth", true))],
+            ),
+            (
                 "Controls",
                 vec![
                     Card::switch(
@@ -259,6 +271,19 @@ impl SettingsState {
                         conf.num("dead_zone", 30).min(100),
                         Icon::Settings,
                     ),
+                    Card::switch(Id::Vibration, "Vibration", conf.flag("vibration", true)),
+                ],
+            ),
+            (
+                "Performance",
+                vec![
+                    Card::choice(
+                        Id::Performance,
+                        "Performance",
+                        &power::PERFORMANCE,
+                        conf.num("performance", 1).min(2) as usize,
+                    ),
+                    Card::choice(Id::Fan, "Fan", &power::FAN, conf.num("fan", 1).min(2) as usize),
                 ],
             ),
             ("Storage", {
@@ -267,6 +292,7 @@ impl SettingsState {
                     v.push(Card::info(Id::Card, "microSD card", &card));
                 }
                 v.push(Card::link(Id::AddGames, "Add games over Wi-Fi", ""));
+                v.push(Card::task(Id::BoxArt, "Box art"));
                 v.push(Card::action(Id::Rescan, "Rescan games", &games));
                 v
             }),
@@ -287,6 +313,9 @@ impl SettingsState {
             nets: Vec::new(),
             wifi_shown: String::new(),
             last_scan: None,
+            devs: Vec::new(),
+            bt_shown: String::new(),
+            bt_watch: false,
         }
     }
 
@@ -298,8 +327,12 @@ impl SettingsState {
         conf.set("sleep", self.choice(Id::Sleep));
         conf.set_flag("battery_percent", self.battery_pct());
         conf.set_flag("wifi", self.wifi_on());
+        conf.set_flag("bluetooth", self.bt_on());
         conf.set_flag("stick_moves_focus", self.on(Id::StickFocus));
         conf.set("dead_zone", self.level(Id::DeadZone));
+        conf.set_flag("vibration", self.vibration());
+        conf.set("performance", self.choice(Id::Performance));
+        conf.set("fan", self.choice(Id::Fan));
         conf.set("console_names", self.choice(Id::ConsoleNames));
         conf.set("time_zone", self.time_zone());
         conf.set_flag("clock_24h", self.clock24());
@@ -380,6 +413,73 @@ impl SettingsState {
         self.focus[WIFI_TAB] = f;
     }
 
+    /// The Bluetooth tab: the switch, then connected, paired and nearby devices. Rebuilt
+    /// only when what it shows changes; focus stays on the same device.
+    fn build_bt(&mut self, st: &bt::State) {
+        let on = self.bt_on();
+        let list: Vec<&bt::Dev> = st.devices.iter().take(MAX_NETS).collect();
+        let shown = format!(
+            "{on} {} {:?} {}",
+            st.available,
+            st.busy,
+            list.iter()
+                .map(|d| format!("{}|{}|{}|{}", d.mac, d.name, d.paired, d.connected))
+                .collect::<Vec<_>>()
+                .join(";")
+        );
+        if shown == self.bt_shown {
+            return;
+        }
+        self.bt_shown = shown;
+        let focused = self.tabs[BT_TAB]
+            .1
+            .get(self.focus[BT_TAB])
+            .map(|c| c.label.clone());
+        let mut v = vec![Card::switch(Id::BtOn, "Bluetooth", on)];
+        self.devs.clear();
+        if on {
+            let wait = if !st.available {
+                Some("Starting Bluetooth")
+            } else if list.is_empty() {
+                Some("Looking for devices")
+            } else {
+                None
+            };
+            if let Some(w) = wait {
+                let mut c = Card::info(Id::Info, w, "");
+                if let Kind::Info { busy, .. } = &mut c.kind {
+                    *busy = true;
+                }
+                v.push(c);
+            }
+            for (i, d) in list.iter().enumerate() {
+                self.devs.push(d.mac.clone());
+                let busy = st.busy.as_deref() == Some(&d.mac);
+                let (value, a) = match (d.connected, d.paired) {
+                    _ if busy => ("", None),
+                    (true, _) => ("Connected", Some("Open")),
+                    (false, true) => ("", Some("Connect")),
+                    (false, false) => ("", Some("Pair")),
+                };
+                v.push(Card::new(
+                    Id::Dev(i as u8),
+                    &d.name,
+                    Kind::Task {
+                        value: value.to_string(),
+                        busy,
+                        progress: None,
+                        a,
+                    },
+                ));
+            }
+        }
+        let f = focused
+            .and_then(|l| v.iter().position(|c| c.label == l))
+            .unwrap_or(self.focus[BT_TAB].min(v.len() - 1));
+        self.tabs[BT_TAB].1 = v;
+        self.focus[BT_TAB] = f;
+    }
+
     pub fn find(&self, id: Id) -> Option<&Card> {
         self.tabs.iter().flat_map(|t| t.1.iter()).find(|c| c.id == id)
     }
@@ -424,12 +524,20 @@ impl SettingsState {
         self.on(Id::WifiOn)
     }
 
+    pub fn bt_on(&self) -> bool {
+        self.on(Id::BtOn)
+    }
+
     pub fn clock24(&self) -> bool {
         self.on(Id::Clock24)
     }
 
     pub fn stick_nav(&self) -> bool {
         self.on(Id::StickFocus)
+    }
+
+    pub fn vibration(&self) -> bool {
+        self.on(Id::Vibration)
     }
 
     /// The stick dead zone, 0 to 0.5 of the stick's reach.
@@ -630,6 +738,16 @@ impl App {
                 self.clock = self.clock_text();
             }
             Id::Clock24 => self.clock = self.clock_text(),
+            Id::BtOn => {
+                let on = self.settings.bt_on();
+                self.bt.send(bt::Cmd::Power(on));
+                self.bt_st.on = on;
+                let st = self.bt_st.clone();
+                self.settings.build_bt(&st);
+                self.settings_scroll(false);
+            }
+            Id::Performance => power::set_performance(self.settings.choice(Id::Performance)),
+            Id::Fan => power::set_fan(self.settings.choice(Id::Fan)),
             _ => {}
         }
         self.conf_dirty = Some(self.now);
@@ -655,6 +773,19 @@ impl App {
                     self.keys_open(Field::Password(ssid));
                 }
             }
+            Id::Dev(i) => {
+                let Some(mac) = self.settings.devs.get(i as usize).cloned() else {
+                    return;
+                };
+                let Some(d) = self.bt_st.devices.iter().find(|d| d.mac == mac) else {
+                    return;
+                };
+                if d.connected {
+                    self.bt_sheet(&mac, &d.name.clone());
+                } else if self.bt_st.busy.is_none() {
+                    self.bt.send(bt::Cmd::Connect(mac));
+                }
+            }
             Id::JoinOther => self.keys_open(Field::Name),
             Id::DateTime => self.clock_sheet(),
             Id::AddGames => self.add_games_open(),
@@ -665,6 +796,7 @@ impl App {
                 _ if !self.online() => self.toast("Connect to Wi-Fi first"),
                 _ => self.updater.check(),
             },
+            Id::BoxArt => self.covers_start(true),
             Id::Rescan => {
                 if self.play.game.is_some() {
                     self.toast("Quit the game to rescan");
@@ -685,6 +817,19 @@ impl App {
 
     /// Keeps the Wi-Fi tab in step with the Wi-Fi thread, and looks for networks every 5 s
     /// while it is open, for as long as it is open.
+    fn settings_bt(&mut self) {
+        let st = self.bt_st.clone();
+        self.settings.build_bt(&st);
+        let watch = self.settings.tab == BT_TAB && self.screen == Screen::Settings;
+        if watch != self.settings.bt_watch {
+            self.settings.bt_watch = watch;
+            self.bt.send(bt::Cmd::Watch(watch));
+        }
+        let n = self.settings.tabs[BT_TAB].1.len();
+        let f = &mut self.settings.focus[BT_TAB];
+        *f = (*f).min(n.saturating_sub(1));
+    }
+
     fn settings_wifi(&mut self) {
         let st = self.net.clone();
         self.settings.build_wifi(&st);
@@ -712,6 +857,30 @@ impl App {
         self.conf.set("sort", sort);
         self.conf.set_flag("favorites_only", self.m.fav_only);
         self.conf_dirty = Some(self.now);
+    }
+
+    /// A tap: a tab opens it; a card takes the focus. Some(true) if that card already had it.
+    pub(super) fn settings_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        let (tabs, cap, _) = self.tab_layout();
+        if cap.contains(x, y) {
+            let i = tabs.iter().position(|&(tx, tw)| x >= tx && x < tx + tw)?;
+            let b = if i < self.settings.tab { Button::L1 } else { Button::R1 };
+            for _ in 0..i.abs_diff(self.settings.tab) {
+                self.settings_press(Press { b, repeat: false });
+            }
+            return Some(false);
+        }
+        let i = self
+            .settings_rects(false)
+            .iter()
+            .position(|r| r.contains(x, y))?;
+        let tab = self.settings.tab;
+        let was = self.settings.focus[tab] == i;
+        if !was {
+            self.settings.focus[tab] = i;
+            self.settings_scroll(false);
+        }
+        Some(was)
     }
 
     fn settings_rects(&self, target: bool) -> Vec<RR> {
@@ -765,7 +934,9 @@ impl App {
 
     pub(super) fn settings_update(&mut self) {
         self.settings_wifi();
+        self.settings_bt();
         self.settings_system();
+        self.covers_card();
         self.lifts.focus(None);
         let rects = self.settings_rects(true);
         let f = self.settings.focus[self.settings.tab];

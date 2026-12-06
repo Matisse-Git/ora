@@ -317,3 +317,20 @@ fragment says.
 
 Checked: CI image build on the branch (below); the uploaded `.config` against the list above.
 Hardware: the whole checklist section, since it's the kernel.
+
+### Batch 9 — Kernel: likely dead
+
+Off: hibernation (no swap partition, no `resume=` in either boot entry), audit, BPF syscalls,
+profiling, SLUB debugging.
+
+Kept, and why:
+
+- **Btrfs, F2FS, ISO9660 (C-04):** not dead. `usb.rs` mounts a USB drive by trying the
+  kernel's own detection first (`mount` with no `-t`), so a drive in any built-in format
+  mounts in Files today. Taking them out would drop that. **Question for you:** keep them,
+  or limit USB drives to exFAT, FAT, NTFS and ext4 (~1.5 MB of kernel)?
+- **Swap and zram (C-06):** a future N64 or PSP core may want zram.
+- **Debugfs, IKCONFIG, SysRq, perf events (C-07):** useful while the RP5 is brought up;
+  `/proc/config.gz` is also how to confirm these batches on the handheld.
+
+Checked: built in the CI image run after Batch 10 (together); the `kernel-config` artifact.

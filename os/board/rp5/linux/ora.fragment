@@ -42,3 +42,14 @@ CONFIG_THERMAL_WRITABLE_TRIPS=y
 # CONFIG_FB_EFI is not set
 # The RP5 has no modem.
 # CONFIG_QCOM_Q6V5_MSS is not set
+
+# Batch 9 (DEAD_CODE.md C-06, C-07). No swap partition and no resume= on the command line,
+# so no hibernation; swap and zram stay for a future core. Nothing runs auditd, loads BPF
+# programs or profiles. Debugfs, /proc/config.gz and SysRq stay while the RP5 is brought up.
+# Btrfs, F2FS and ISO9660 stay: ora mounts a USB drive by letting the kernel detect its
+# format first, so a drive in any of them works today.
+# CONFIG_HIBERNATION is not set
+# CONFIG_AUDIT is not set
+# CONFIG_BPF_SYSCALL is not set
+# CONFIG_PROFILING is not set
+# CONFIG_SLUB_DEBUG is not set

@@ -373,7 +373,8 @@ Merged to main as `7b33444`.
   outside `ZONES`, the kind of duplicate Batch 3 just removed.
 - **P-11 ffmpeg: done.** Every decoder, demuxer, parser and filter stays, so any clip that
   plays now still plays. Encoders are limited to `rawvideo pcm_s16le`, muxers to
-  `rawvideo s16le`, protocols to `file pipe`, and input/output devices are off: ora only
+  `rawvideo pcm_s16le` (ffmpeg names the `s16le` format's muxer `pcm_s16le`; the first
+  build used `s16le`, matched nothing, and the CI check caught clips losing their sound), protocols to `file pipe`, and input/output devices are off: ora only
   writes raw frames and raw PCM to a pipe (`video.rs`). A new CI step (`check-ffmpeg.sh`)
   runs the built Arm `ffmpeg` under qemu with ora's exact arguments for the looping clip,
   the whole clip, its sound and a still picture, on a test MP4 (H.264 + AAC) and a PNG, and

@@ -80,7 +80,7 @@ BR2_PACKAGE_FFMPEG_SWSCALE=y
 # Every decoder, demuxer, parser and filter stays, so any clip plays. ora only ever writes raw
 # RGBA frames and raw 16-bit sound to a pipe from local files (check-ffmpeg.sh tests that).
 BR2_PACKAGE_FFMPEG_ENCODERS="rawvideo pcm_s16le"
-BR2_PACKAGE_FFMPEG_MUXERS="rawvideo s16le"
+BR2_PACKAGE_FFMPEG_MUXERS="rawvideo pcm_s16le"
 BR2_PACKAGE_FFMPEG_PROTOCOLS="file pipe"
 # BR2_PACKAGE_FFMPEG_INDEVS is not set
 # BR2_PACKAGE_FFMPEG_OUTDEVS is not set

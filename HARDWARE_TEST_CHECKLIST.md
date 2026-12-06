@@ -1,7 +1,7 @@
 # Hardware test checklist
 
 What only the RP5 can confirm. Nothing here is marked passed by me: tick a box when you've
-seen it on the handheld, and note the build (`Settings › System › Version`) next to it.
+seen it on the handheld, and note the build (`Settings › System › About`) next to it.
 Logs referred to are in the `logs` folder on the card's ORA drive.
 
 ## Before the refactor (build-30 and earlier)
@@ -51,6 +51,17 @@ Features built but, per the old README, never confirmed on the RP5.
 
 ## Batch 4 — fetchers
 
-- [ ] Settings › Storage › Box art › Get fills in missing box art and the count goes up
+- [ ] Settings › Games › Box art › Get (Storage › Box art before U2) fills in missing box art and the count goes up
 - [ ] With a ScreenScraper account filled in, Videos › Get downloads clips and they play on
       Home (never tried before the refactor either)
+
+## U2 — Settings regroup
+
+- [ ] Settings opens on Display & Sound; L1/R1 walk the seven tabs; each keeps its row
+- [ ] Brightness and Volume in Display & Sound change the screen and sound at once
+- [ ] Power › Performance and Fan behave as before (fan audible on Max/Cool)
+- [ ] Games › Files row shows the card's free space and opens Files; B comes back to the row
+- [ ] Games › Videos opens the sheet; login and developer key open the keyboard
+- [ ] System › Date and time › Time zone changes the clock and, after a reboot, the Wi-Fi
+      country still matches (5 GHz networks still listed)
+- [ ] System › About shows the build, commit and kernel

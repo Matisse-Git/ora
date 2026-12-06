@@ -60,7 +60,7 @@ Every menu row and setting is listed in full, with its file and line, in `UI_AUD
 | F-40 | Library options: Sort by (Title/Year/Most played), Favorites only — persisted | `ui/overlay.rs` `lib_sheet`, `ui/settings.rs` `library_conf` |
 | F-41 | Game detail: art, title, meta, blurb; Resume / Start over or Play; Favorite; More | `ui/detail.rs` |
 | F-42 | Detail More: saves count, emulator name, Delete game (confirm; .cue tracks/.m3u discs too, saves kept) | `ui/overlay.rs` `game_sheet`, `alert_delete`, `model.rs` `delete_files` |
-| F-43 | Console names by region (Americas / Europe / Japan) | `model.rs` `set_region`, Settings › System |
+| F-43 | Console names by region (Americas / Europe / Japan) | `model.rs` `set_region`, Settings › Games |
 | F-44 | Library scan: per-console extensions, `.cue`/`.m3u` hide their parts, cleaned titles | `model.rs` `scan`, `listed_files`, `clean_title` |
 | F-45 | Favorites and play time persisted (`library.txt`) | `store.rs`, `model.rs` `save_data` |
 | F-46 | Rescan games (Settings), automatic rescan after Add games / Files changes | `ui/home.rs` `library_reload`, `ui/addgames.rs`, `ui/files.rs` `files_left` |
@@ -160,21 +160,21 @@ Every key must still be read with the same meaning, or migrated, after the refac
 
 | Key | Values (default) | Set by | Applied by |
 |---|---|---|---|
-| `brightness` | 0–100 (60) | Display › Brightness, Quick › Brightness | `platform::set_brightness` |
-| `dim` | 0–3 → 1/2/5 min/never (1) | Display › Dim screen | `idle_check` |
-| `sleep` | 0–3 → 2/5/10 min/never (1) | Display › Sleep | `idle_check` |
-| `battery_percent` | on/off (off) | Display › Battery percentage | `status` |
-| `volume` | 0–100 (60) | Sound › Volume, Quick › Volume, volume keys | `core_run` |
+| `brightness` | 0–100 (60) | Display & Sound › Brightness, Quick › Brightness | `platform::set_brightness` |
+| `dim` | 0–3 → 1/2/5 min/never (1) | Power › Dim screen after | `idle_check` |
+| `sleep` | 0–3 → 2/5/10 min/never (1) | Power › Sleep after | `idle_check` |
+| `battery_percent` | on/off (off) | Display & Sound › Battery percentage | `status` |
+| `volume` | 0–100 (60) | Display & Sound › Volume, Quick › Volume, volume keys | `core_run` |
 | `wifi` | on/off (on) | Wi-Fi switch | `wifi.rs`, also read by `S41wifi` |
 | `bluetooth` | on/off (on) | Bluetooth switch | `bt.rs` |
 | `stick_moves_focus` | on/off (on) | Controls | `input.rs` |
 | `dead_zone` | 0–100 (30) | Controls | `input.rs` (÷200) |
 | `vibration` | on/off (on) | Controls | `App::rumble` |
-| `performance` | 0–2 (1) | Performance | `power::set_performance` |
-| `fan` | 0–2 (1) | Performance › Fan | `power::set_fan` |
-| `console_names` | 0–2 (0) | System › Console names | `Model::set_region` |
-| `time_zone` | zone name (`Etc/UTC`) | System › Time zone | `platform::set_time_zone`, Wi-Fi country |
-| `clock_24h` | on/off (off) | System › 24-hour clock | clock text |
+| `performance` | 0–2 (1) | Power › Performance | `power::set_performance` |
+| `fan` | 0–2 (1) | Power › Fan | `power::set_fan` |
+| `console_names` | 0–2 (0) | Games › Console names | `Model::set_region` |
+| `time_zone` | zone name (`Etc/UTC`) | System › Date and time › Time zone | `platform::set_time_zone`, Wi-Fi country |
+| `clock_24h` | on/off (off) | System › Date and time › 24-hour clock | clock text |
 | `sort` | title/year/played | Library options | `Model::sort` |
 | `favorites_only` | on/off (off) | Library options | `Model::fav_only` |
 

@@ -42,8 +42,12 @@ pub enum SheetFor {
     Network,
     /// The Bluetooth device in `App::bt_mac`.
     Device,
-    /// Setting the date and time by hand.
+    /// Date and time: time zone, 24-hour clock, and setting the clock by hand.
     Clock,
+    /// Get videos and the ScreenScraper account.
+    Videos,
+    /// Version, commit, Linux kernel.
+    About,
 }
 
 pub struct Sheet {
@@ -269,7 +273,7 @@ impl App {
                         let out = s.cards[f].press(p, now);
                         let (id, what) = (s.cards[f].id, s.what);
                         let (i, on) = match &s.cards[f].kind {
-                            Kind::Choice { i, .. } => (*i, false),
+                            Kind::Choice { i, .. } | Kind::Pick { i, .. } => (*i, false),
                             Kind::Switch { on, .. } => (0, *on),
                             _ => (0, false),
                         };
@@ -288,7 +292,7 @@ impl App {
         }
     }
 
-    /// Date and time: the cards, as the clock is now.
+    /// Date and time: the cards, as the clock and its settings are now.
     fn clock_cards(&self) -> Vec<Card> {
         let now = crate::platform::now();
         let hour = if self.settings.clock24() {
@@ -296,7 +300,13 @@ impl App {
         } else {
             now.format("%-I %p").to_string()
         };
+        let zones = super::settings::ZONES;
+        let tz = self.settings.time_zone();
+        let cities: Vec<&'static str> = zones.iter().map(|z| z.0).collect();
+        let zone = zones.iter().position(|z| z.1 == tz).unwrap_or(0);
         vec![
+            Card::pick(Id::TimeZone, "Time zone", &cities, zone),
+            Card::switch(Id::Clock24, "24-hour clock", self.settings.clock24()),
             Card::stepper(Id::SetDate, "Date", &now.format("%a %-d %b %Y").to_string()),
             Card::stepper(Id::SetHour, "Hour", &hour),
             Card::stepper(Id::SetMinute, "Minute", &now.format("%M").to_string()),
@@ -306,6 +316,55 @@ impl App {
     pub(super) fn clock_sheet(&mut self) {
         let cards = self.clock_cards();
         self.sheet_open(SheetFor::Clock, "Date and time", cards);
+    }
+
+    /// Videos: Get videos, then the ScreenScraper account it needs. Copies of the cards kept
+    /// in Settings, refreshed as they change.
+    pub(super) fn videos_sheet(&mut self) {
+        let cards = vec![
+            Card::task(Id::Videos, "Get videos"),
+            Card::link(Id::SsAccount, "ScreenScraper login", ""),
+            Card::link(Id::SsDev, "ScreenScraper developer key", ""),
+        ];
+        self.sheet_open(SheetFor::Videos, "Videos", cards);
+        self.videos_sheet_refresh();
+    }
+
+    /// The Videos sheet's values, from the cards Settings keeps up to date.
+    fn videos_sheet_refresh(&mut self) {
+        let Some(Overlay::Sheet(s)) = &mut self.ov else {
+            return;
+        };
+        if s.what != SheetFor::Videos {
+            return;
+        }
+        for c in s.cards.iter_mut() {
+            match (&mut c.kind, self.settings.find(c.id).map(|f| &f.kind)) {
+                (
+                    Kind::Task { value, busy, progress, a },
+                    Some(Kind::Task { value: v, busy: b, progress: p, a: x }),
+                ) => {
+                    value.clone_from(v);
+                    (*busy, *progress, *a) = (*b, *p, *x);
+                }
+                (Kind::Link { value }, Some(Kind::Link { value: v })) => value.clone_from(v),
+                _ => {}
+            }
+        }
+    }
+
+    /// About: which ora this is.
+    pub(super) fn about_sheet(&mut self) {
+        let (version, commit) = super::settings::version_text();
+        let mut cards = vec![Card::info(Id::Info, "Version", &version)];
+        if !commit.is_empty() {
+            cards.push(Card::info(Id::Info, "Commit", &commit));
+        }
+        let kernel = crate::platform::kernel();
+        if !kernel.is_empty() {
+            cards.push(Card::info(Id::Info, "Linux kernel", &kernel));
+        }
+        self.sheet_open(SheetFor::About, "About", cards);
     }
 
     /// Left and Right on the date and time: moves the clock by a day, an hour or a minute.
@@ -338,6 +397,11 @@ impl App {
 
     fn sheet_changed(&mut self, id: Id, i: usize, on: bool) {
         match id {
+            Id::TimeZone | Id::Clock24 => {
+                self.settings.set_from_sheet(id, i, on);
+                self.settings_changed(id);
+                self.clock_sheet_refresh();
+            }
             Id::Sort => {
                 self.m.sort = [Sort::Title, Sort::Year, Sort::Played][i];
                 self.lib_reload();
@@ -381,6 +445,9 @@ impl App {
                 self.alert_ask(AlertFor::ForgetDevice, name);
             }
             Id::Forget => self.alert_ask(AlertFor::ForgetNetwork, self.net_sheet.clone()),
+            Id::Videos => self.clips_start(true),
+            Id::SsAccount => self.clips_edit(false),
+            Id::SsDev => self.clips_edit(true),
             Id::DeleteGame => {
                 if let SheetFor::Game(g) = what {
                     self.alert_ask(AlertFor::Delete(g), self.m.games[g].title.clone());
@@ -443,8 +510,10 @@ impl App {
                 let (_, rects) = s.layout();
                 self.lifts.focus(None);
                 self.ring_target = rects.get(s.focus).copied();
-                if s.what == SheetFor::Clock {
-                    self.clock_sheet_refresh();
+                match s.what {
+                    SheetFor::Clock => self.clock_sheet_refresh(),
+                    SheetFor::Videos => self.videos_sheet_refresh(),
+                    _ => {}
                 }
             }
             None => {}

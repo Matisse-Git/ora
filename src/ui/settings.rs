@@ -35,8 +35,8 @@ const CHIP: Style = Style {
     track: 0.0,
 };
 
-const WIFI_TAB: usize = 2;
-const BT_TAB: usize = 3;
+const WIFI_TAB: usize = 1;
+const BT_TAB: usize = 2;
 /// Networks listed at most.
 const MAX_NETS: usize = 12;
 
@@ -127,6 +127,10 @@ pub struct SettingsState {
     bt_shown: String,
     /// The Bluetooth tab is open, so the thread scans.
     bt_watch: bool,
+    /// Settings that live in sheets (time zone, 24-hour clock, Get videos, the ScreenScraper
+    /// account): kept here so they are found, saved and kept up to date like the rest. Each
+    /// sheet shows copies and writes changes back.
+    hidden: Vec<Card>,
 }
 
 fn zone_index(tz: Option<&str>) -> usize {
@@ -138,19 +142,8 @@ fn zone_index(tz: Option<&str>) -> usize {
 impl SettingsState {
     pub fn new(m: &Model, conf: &Conf) -> SettingsState {
         let games = games_text(m.games.len());
-        let card = m
-            .games_dir
-            .as_deref()
-            .map(platform::storage_text)
-            .unwrap_or_default();
         let cities: Vec<&'static str> = ZONES.iter().map(|z| z.0).collect();
-        let mut system = vec![
-            Card::choice(
-                Id::ConsoleNames,
-                "Console names",
-                &["Americas", "Europe", "Japan"],
-                conf.num("console_names", 0).min(2) as usize,
-            ),
+        let hidden = vec![
             Card::pick(
                 Id::TimeZone,
                 "Time zone",
@@ -158,17 +151,13 @@ impl SettingsState {
                 zone_index(conf.get("time_zone")),
             ),
             Card::switch(Id::Clock24, "24-hour clock", conf.flag("clock_24h", false)),
-            Card::link(Id::DateTime, "Date and time", ""),
-            Card::task(Id::Update, "Software update"),
-            Card::info(Id::Info, "Version", &version_text()),
+            Card::task(Id::Videos, "Get videos"),
+            Card::link(Id::SsAccount, "ScreenScraper login", ""),
+            Card::link(Id::SsDev, "ScreenScraper developer key", ""),
         ];
-        let kernel = platform::kernel();
-        if !kernel.is_empty() {
-            system.push(Card::info(Id::Info, "Linux", &kernel));
-        }
         let tabs = vec![
             (
-                "Display",
+                "Display & Sound",
                 vec![
                     Card::slider(
                         Id::Brightness,
@@ -176,17 +165,11 @@ impl SettingsState {
                         conf.num("brightness", 60).min(100),
                         Icon::Sun,
                     ),
-                    Card::choice(
-                        Id::Dim,
-                        "Dim screen",
-                        &DIM_OPTS,
-                        conf.num("dim", 1).min(3) as usize,
-                    ),
-                    Card::choice(
-                        Id::Sleep,
-                        "Sleep",
-                        &SLEEP_OPTS,
-                        conf.num("sleep", 1).min(3) as usize,
+                    Card::slider(
+                        Id::Volume,
+                        "Volume",
+                        conf.num("volume", 60).min(100),
+                        Icon::Volume,
                     ),
                     Card::switch(
                         Id::BatteryPct,
@@ -194,15 +177,6 @@ impl SettingsState {
                         conf.flag("battery_percent", false),
                     ),
                 ],
-            ),
-            (
-                "Sound",
-                vec![Card::slider(
-                    Id::Volume,
-                    "Volume",
-                    conf.num("volume", 60).min(100),
-                    Icon::Volume,
-                )],
             ),
             (
                 "Wi-Fi",
@@ -213,8 +187,33 @@ impl SettingsState {
                 vec![Card::switch(Id::BtOn, "Bluetooth", conf.flag("bluetooth", true))],
             ),
             (
+                "Power",
+                vec![
+                    Card::choice(
+                        Id::Performance,
+                        "Performance",
+                        &power::PERFORMANCE,
+                        conf.num("performance", 1).min(2) as usize,
+                    ),
+                    Card::choice(Id::Fan, "Fan", &power::FAN, conf.num("fan", 1).min(2) as usize),
+                    Card::choice(
+                        Id::Dim,
+                        "Dim screen after",
+                        &DIM_OPTS,
+                        conf.num("dim", 1).min(3) as usize,
+                    ),
+                    Card::choice(
+                        Id::Sleep,
+                        "Sleep after",
+                        &SLEEP_OPTS,
+                        conf.num("sleep", 1).min(3) as usize,
+                    ),
+                ],
+            ),
+            (
                 "Controls",
                 vec![
+                    Card::switch(Id::Vibration, "Vibration", conf.flag("vibration", true)),
                     Card::switch(
                         Id::StickFocus,
                         "Stick moves focus",
@@ -226,36 +225,32 @@ impl SettingsState {
                         conf.num("dead_zone", 30).min(100),
                         Icon::Settings,
                     ),
-                    Card::switch(Id::Vibration, "Vibration", conf.flag("vibration", true)),
                 ],
             ),
             (
-                "Performance",
+                "Games",
                 vec![
+                    Card::link(Id::AddGames, "Add games over Wi-Fi", ""),
+                    Card::action(Id::Rescan, "Refresh library", &games),
+                    Card::task(Id::BoxArt, "Box art"),
+                    Card::link(Id::VideosSheet, "Videos", ""),
                     Card::choice(
-                        Id::Performance,
-                        "Performance",
-                        &power::PERFORMANCE,
-                        conf.num("performance", 1).min(2) as usize,
+                        Id::ConsoleNames,
+                        "Console names",
+                        &["Americas", "Europe", "Japan"],
+                        conf.num("console_names", 0).min(2) as usize,
                     ),
-                    Card::choice(Id::Fan, "Fan", &power::FAN, conf.num("fan", 1).min(2) as usize),
+                    Card::link(Id::Files, "Files", &files_text(m)),
                 ],
             ),
-            ("Storage", {
-                let mut v = Vec::new();
-                if !card.is_empty() {
-                    v.push(Card::info(Id::Card, "microSD card", &card));
-                }
-                v.push(Card::link(Id::Files, "Files", ""));
-                v.push(Card::link(Id::AddGames, "Add games over Wi-Fi", ""));
-                v.push(Card::task(Id::BoxArt, "Box art"));
-                v.push(Card::task(Id::Videos, "Videos"));
-                v.push(Card::link(Id::SsAccount, "ScreenScraper account", ""));
-                v.push(Card::link(Id::SsDev, "Developer id", ""));
-                v.push(Card::action(Id::Rescan, "Rescan games", &games));
-                v
-            }),
-            ("System", system),
+            (
+                "System",
+                vec![
+                    Card::task(Id::Update, "Software update"),
+                    Card::link(Id::DateTime, "Date and time", ""),
+                    Card::link(Id::About, "About", &version_text().0),
+                ],
+            ),
         ];
         let n = tabs.len();
         SettingsState {
@@ -275,6 +270,7 @@ impl SettingsState {
             devs: Vec::new(),
             bt_shown: String::new(),
             bt_watch: false,
+            hidden,
         }
     }
 
@@ -426,14 +422,31 @@ impl SettingsState {
     }
 
     pub fn find(&self, id: Id) -> Option<&Card> {
-        self.tabs.iter().flat_map(|t| t.1.iter()).find(|c| c.id == id)
+        self.tabs
+            .iter()
+            .flat_map(|t| t.1.iter())
+            .chain(&self.hidden)
+            .find(|c| c.id == id)
     }
 
     pub fn find_mut(&mut self, id: Id) -> Option<&mut Card> {
         self.tabs
             .iter_mut()
             .flat_map(|t| t.1.iter_mut())
+            .chain(&mut self.hidden)
             .find(|c| c.id == id)
+    }
+
+    /// Sets a card in a sheet's choice back here: the time zone, the 24-hour clock.
+    pub(super) fn set_from_sheet(&mut self, id: Id, i: usize, on: bool) {
+        match self.find_mut(id).map(|c| &mut c.kind) {
+            Some(Kind::Pick { i: x, .. }) => *x = i,
+            Some(Kind::Switch { on: x, knob, .. }) => {
+                *x = on;
+                knob.jump(if on { 1.0 } else { 0.0 });
+            }
+            _ => {}
+        }
     }
 
     pub fn level(&self, id: Id) -> u8 {
@@ -543,25 +556,22 @@ impl SettingsState {
             *x = a;
         }
     }
+}
 
-    fn set_info(&mut self, id: Id, v: &str) {
-        if let Some(Card {
-            kind: Kind::Info { value, .. },
-            ..
-        }) = self.find_mut(id)
-        {
-            *value = v.to_string();
-        }
+/// "Build 57" and its commit "3f9c2a1", or the crate's version for a build made by hand.
+pub(super) fn version_text() -> (String, String) {
+    match crate::update::current() {
+        (0, _) => (format!("ora {}", env!("CARGO_PKG_VERSION")), String::new()),
+        (b, c) => (format!("Build {b}"), c),
     }
 }
 
-/// "Build 57 · 3f9c2a1", or the crate's version for a build made by hand.
-fn version_text() -> String {
-    match crate::update::current() {
-        (0, _) => format!("ora {}", env!("CARGO_PKG_VERSION")),
-        (b, c) if c.is_empty() => format!("Build {b}"),
-        (b, c) => format!("Build {b} · {c}"),
-    }
+/// The Files row's value: the card's free space.
+fn files_text(m: &Model) -> String {
+    m.games_dir
+        .as_deref()
+        .map(platform::storage_text)
+        .unwrap_or_default()
 }
 
 pub fn games_text(n: usize) -> String {
@@ -585,13 +595,8 @@ impl App {
     pub(super) fn settings_open(&mut self, from: From) {
         self.settings.from = from;
         self.settings.pill_snap = true;
-        let card = self
-            .m
-            .games_dir
-            .as_deref()
-            .map(platform::storage_text)
-            .unwrap_or_default();
-        self.settings.set_info(Id::Card, &card);
+        let card = files_text(&self.m);
+        self.settings.set_link(Id::Files, &card);
         self.settings.last_scan = None;
         self.go(Screen::Settings);
         self.settings_scroll(true);
@@ -760,6 +765,8 @@ impl App {
             }
             Id::JoinOther => self.keys_open(Field::Name),
             Id::DateTime => self.clock_sheet(),
+            Id::VideosSheet => self.videos_sheet(),
+            Id::About => self.about_sheet(),
             Id::AddGames => self.add_games_open(),
             Id::Update => match self.updater.phase() {
                 Phase::Available(_) => self.updater.install(),
@@ -769,9 +776,6 @@ impl App {
                 _ => self.updater.check(),
             },
             Id::BoxArt => self.covers_start(true),
-            Id::Videos => self.clips_start(true),
-            Id::SsAccount => self.clips_edit(false),
-            Id::SsDev => self.clips_edit(true),
             Id::Files => self.files_open(),
             Id::Rescan => {
                 if self.play.game.is_some() {

@@ -264,7 +264,7 @@ user has to pick the previous entry in OpenABL's menu.
 Box art: libretro-thumbnails on GitHub, no account, fuzzy name matching (`boxart.rs`).
 Gameplay clips: ScreenScraper, needs a developer id (typed on the handheld or in
 `screenscraper.txt`), looked up by name/size/CRC (`clips.rs`). Both start on their own once
-online and after new games arrive, and from Settings › Storage. Home plays the focused
+online and after new games arrive, and from Settings › Games. Home plays the focused
 game's clip through an `ffmpeg` child process after 700 ms (`video.rs`, `ui/home.rs`).
 
 ### Adding games over Wi-Fi
@@ -321,12 +321,12 @@ Core options: only one override exists (`gambatte_gb_colorization=disabled`,
 | Game | screen | `ui/play.rs` | Continue A, Detail Resume/Play/Start over | B cancels while loading only |
 | Quick menu | screen | `ui/play.rs` | Home in a game, Power in a game | the game |
 | Save / Load slots | sub-view | `ui/play.rs` | Quick menu | Quick menu |
-| Settings | screen, 8 tabs | `ui/settings.rs` | Home top bar, Quick menu › Settings | Home, or the Quick menu |
-| Files | screen | `ui/files.rs` | Settings › Storage › Files | up a folder, then Settings (rescans if games moved) |
-| Sheets | overlay | `ui/overlay.rs` | Library X, Detail More, Power, network, device, date and time | close |
+| Settings | screen, 7 tabs | `ui/settings.rs` | Home top bar, Quick menu › Settings | Home, or the Quick menu |
+| Files | screen | `ui/files.rs` | Settings › Games › Files | up a folder, then Settings (rescans if games moved) |
+| Sheets | overlay | `ui/overlay.rs` | Library X, Detail More, Power, network, device, Date and time, Videos, About | close |
 | Keyboard | overlay | `ui/keys.rs` | Wi-Fi password/hidden name, ScreenScraper fields, Files rename/new folder | close |
 | Alerts | overlay | `ui/overlay.rs` | low battery, delete game | close |
-| Add games | overlay | `ui/addgames.rs` | Settings › Storage, empty Home | close (rescans) |
+| Add games | overlay | `ui/addgames.rs` | Settings › Games, empty Home | close (rescans) |
 | Touch | input | `ui/touch.rs` | taps focus/activate; drag moves focus; edge swipe = back | — |
 
 There is no first-boot setup flow, no separate power menu screen (it's a sheet), and no
@@ -354,14 +354,13 @@ in-game overlay drawn over a running game other than toasts and the HUD.
 
 | Tab | Rows |
 |---|---|
-| Display | Brightness · Dim screen · Sleep · Battery percentage |
-| Sound | Volume |
+| Display & Sound | Brightness · Volume · Battery percentage |
 | Wi-Fi | Wi-Fi switch · networks (≤12) · Join other network |
 | Bluetooth | Bluetooth switch · devices (≤12) |
-| Controls | Stick moves focus · Stick dead zone · Vibration |
-| Performance | Performance · Fan |
-| Storage | microSD card (info) · Files · Add games over Wi-Fi · Box art · Videos · ScreenScraper account · Developer id · Rescan games |
-| System | Console names · Time zone · 24-hour clock · Date and time · Software update · Version · Linux |
+| Power | Performance · Fan · Dim screen after · Sleep after |
+| Controls | Vibration · Stick moves focus · Stick dead zone |
+| Games | Add games over Wi-Fi · Refresh library · Box art · Videos (sheet: Get videos · ScreenScraper login · ScreenScraper developer key) · Console names · Files (value: microSD free space) |
+| System | Software update · Date and time (sheet: Time zone · 24-hour clock · date and time steppers) · About (sheet: Version · Commit · Linux kernel) |
 
 The full menu tree, every sheet and every row with file references goes in `UI_AUDIT.md`
 (Phase 1).

@@ -53,18 +53,22 @@ pub enum Id {
     Performance,
     Fan,
     BoxArt,
+    /// Get videos, in the Videos sheet.
     Videos,
+    /// Opens the Videos sheet: Get videos and the ScreenScraper account.
+    VideosSheet,
     Files,
     /// The ScreenScraper account and developer id, for videos.
     SsAccount,
     SsDev,
-    Card,
     Rescan,
     ConsoleNames,
     TimeZone,
     Clock24,
-    /// Opens the sheet that sets the date and time by hand.
+    /// Opens the Date and time sheet: time zone, 24-hour clock, and the clock by hand.
     DateTime,
+    /// Opens the About sheet: version, commit, Linux kernel.
+    About,
     SetDate,
     SetHour,
     SetMinute,

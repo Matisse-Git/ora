@@ -11,7 +11,7 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
-| Rust, UI (`src/ui`) | 10,211 lines | 10,234 | +23 (U1 Forget dialogs, U5 Continue feature) |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,316 | +105 (U1 Forget dialogs, U5 Continue feature, U2's three new sheets) |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,237 | +85 (Batch 2's explicit console table and tests; Batch 4's shared fetch module and its tests) |
 | Unit tests | 15 | 19 | +4 |
 | Inputs from power to game | 2 | 2 | — |
@@ -156,3 +156,58 @@ Storage › Box art › Get fetched "Super Mario World (USA)" and "Tetris (World
 mid-run and "2 of 3 games" after; Get again asked about the made-up game and said "No box art
 found"; Videos without an account still says "Not set up". Clip downloads were not tried (no
 ScreenScraper developer account here).
+
+### Batch 5 — Files dialogs (R-06): dropped
+
+No code change. The plan was to move Files' confirm dialogs onto the shared alert "where the
+shape is the same", and none is: Delete shows the file's thumbnail, an "also delete saves"
+switch and side-by-side buttons; the name-clash dialog has side-by-side buttons; Info is a list
+of facts. The shared alert is a title, a line and stacked buttons. Merging would change how
+Files looks, which the batch ruled out. `DEAD_CODE.md` R-06 notes this.
+
+### U2 — Settings regroup
+
+Eight tabs become seven, grouped by what you're doing (`UI_PROPOSAL.md` U-051…U-091):
+
+| Tab | Rows |
+|---|---|
+| Display & Sound | Brightness · Volume · Battery percentage |
+| Wi-Fi | unchanged |
+| Bluetooth | unchanged |
+| Power | Performance · Fan · Dim screen after · Sleep after |
+| Controls | Vibration · Stick moves focus · Stick dead zone |
+| Games | Add games over Wi-Fi · Refresh library · Box art · Videos › · Console names · Files › |
+| System | Software update · Date and time › · About › |
+
+- **Videos** is a sheet: Get videos (with its progress), ScreenScraper login, ScreenScraper
+  developer key. The Games row shows the progress or the last result.
+- **Date and time** sheet now starts with Time zone and 24-hour clock, then the steppers.
+- **About** sheet: Version, Commit (when the build has one), Linux kernel. The System row
+  shows the version.
+- **Files** row shows the microSD free space that the "microSD card" info row used to show.
+
+Every one of the 27 old rows, and where it is now:
+
+| Old | New |
+|---|---|
+| Display › Brightness, Battery percentage; Sound › Volume | Display & Sound |
+| Display › Dim screen, Sleep | Power › Dim screen after, Sleep after |
+| Wi-Fi tab, Bluetooth tab (switch, lists, Join other network) | unchanged |
+| Controls › Stick moves focus, Stick dead zone, Vibration | Controls (Vibration first) |
+| Performance › Performance, Fan | Power |
+| Storage › microSD card | Games › Files (row value) |
+| Storage › Files, Add games over Wi-Fi, Box art | Games |
+| Storage › Videos, ScreenScraper account, Developer id | Games › Videos sheet |
+| Storage › Rescan games | Games › Refresh library |
+| System › Console names | Games |
+| System › Time zone, 24-hour clock | System › Date and time sheet |
+| System › Date and time, Software update | System |
+| System › Version, Linux | System › About sheet |
+
+The settings and `ora.conf` keys are unchanged: Time zone, 24-hour clock and the Videos rows
+still live in `SettingsState` (as cards no tab shows) and the sheets read and set them there.
+
+Checked: release build, 19 tests; screenshots of all seven tabs and the three sheets; Time
+zone set to Dublin and 24-hour clock on from the Date and time sheet: `ora.conf` has
+`time_zone = Europe/Dublin` and `clock_24h = on`, and a restart shows both; Videos sheet Get
+without an account says "Not set up" as before.

@@ -183,6 +183,11 @@ impl App {
                 (format!("{have} of {n} games"), None, Some("Get"))
             }
         };
+        let row = match progress {
+            Some(p) => format!("{}%", (p * 100.0).round()),
+            None => value.clone(),
+        };
+        self.settings.set_link(Id::VideosSheet, &row);
         self.settings.set_task(Id::Videos, value, progress, a);
     }
 }

@@ -8,7 +8,7 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | Metric | Baseline (build-30) | Now | Change |
 |---|---|---|---|
 | Card image (`ora-rp5.img.xz`) | 64.03 MB | 61.09 MB (Batches 0–12, run 47673156797) | −2.94 MB |
-| System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
+| System partition (squashfs) | 55.47 MB | 53.47 MB (build-59, Batches 0–12) | −2.00 MB |
 | Kernel modules (installed) | 13.12 MB | 11.57 MB (Batches 8–10) | −1.55 MB |
 | ffmpeg (installed) | 25.13 MB | 22.09 MB (Batch 12) | −3.04 MB |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |

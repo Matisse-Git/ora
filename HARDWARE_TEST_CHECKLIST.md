@@ -1,0 +1,35 @@
+# Hardware test checklist
+
+What only the RP5 can confirm. Nothing here is marked passed by me: tick a box when you've
+seen it on the handheld, and note the build (`Settings › System › Version`) next to it.
+Logs referred to are in the `logs` folder on the card's ORA drive.
+
+## Before the refactor (build-30 and earlier)
+
+Features built but, per the old README, never confirmed on the RP5.
+
+- [ ] Sleep: a short press on power fades to black and suspends; any press wakes it, and a
+      running game is in its Quick menu with nothing lost
+- [ ] Software update: Settings finds a newer build, installs, restart boots the new system;
+      OpenABL lists "ora (before the update)" and it still boots
+- [ ] Bluetooth: a controller pairs, connects and navigates; it reconnects after a reboot
+- [ ] Bluetooth headphones: game sound moves to them and back to the speakers
+- [ ] Touch: tap focuses, tap again activates, drag moves the focus, swipe from the left
+      edge goes back; touches land where the finger is
+- [ ] Rumble: a game that rumbles shakes the RP5; Vibration off stops it
+- [ ] Performance profiles: Battery saver caps the CPU, Max raises it (check `ora.txt` for
+      "can't write" lines)
+- [ ] Fan profiles: Cool spins up sooner than Quiet under the same load
+- [ ] Gameplay clips play on Home
+- [ ] Speakers and headphone jack both play (`sound.txt` has no "couldn't set" lines)
+- [ ] USB-C video out: does anything appear on an external display? (ora has no code for it;
+      this records what the kernel does alone)
+
+## Batch 0 — measurements
+
+- [ ] `ora.txt` has a line `ora: home ready at <s> s, rss …, cpu …` after boot. Note the
+      seconds: ______
+- [ ] `ora.txt` gets a `ora: running at …` line every 10 minutes. Note rss and cpu after
+      30 min idle on Home: ______
+- [ ] `idle.txt` exists a minute after boot, with `free`, `loadavg` and a process list
+- [ ] Everything else behaves as before

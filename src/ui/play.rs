@@ -415,7 +415,6 @@ impl App {
             .ok_or_else(|| format!("There's no emulator for {} yet", con.name))
     }
 
-    /// Starts the core for the launched game.
     /// The game's sound, at its rate, to wherever sound goes now (see `sound_follow`).
     pub(super) fn open_sound(&self, rate: f64) -> Option<AudioQueue<i16>> {
         self.audio.as_ref().and_then(|a| {
@@ -446,6 +445,7 @@ impl App {
         }
     }
 
+    /// Starts the core for the launched game.
     fn core_start(&mut self, g: usize) {
         let started = self.core_path(g).and_then(|lib| {
             let game = &self.m.games[g];

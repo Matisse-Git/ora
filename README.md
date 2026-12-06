@@ -92,117 +92,34 @@ settle, saves the frame and quits.
 
 ## What works
 
-- **Home**
-  - The focused game's art, sharp and masked, over its own blurred backdrop.
-  - The Continue row, the console row, and the Settings and Power buttons.
-  - Focus memory per row, edge bumps, and rows that glide.
-  - The hero and backdrop swap once focus rests for 150 ms.
-- **Library**
-  - Grids for tall, square and wide box art, with the focused name and favorite badges.
-  - The fade into the backdrop and the scrollbar.
-  - L1 / R1 to change console, L2 / R2 to jump a letter, Y to favorite.
-- **Game detail**
-  - Art on the right and a glass panel.
-  - Resume, Start over or Play, then Favorite and More.
-- **Boot splash**
-  - The ring draws itself, the wordmark rises, the backdrop blooms, and the ring becomes
-    Home's focus ring.
-- **Settings**
-  - Display, Sound, Wi-Fi, Bluetooth, Controls, Performance, Storage and System on L1 / R1,
-    with a sliding tab pill.
-  - Display: brightness, dim screen, sleep, battery percentage. Sound: volume. Controls:
-    whether the stick moves focus, its dead zone, and vibration. Performance: Battery saver,
-    Balanced or Max (CPU governor and top speed, GPU governor), and the fan Quiet, Auto or
-    Cool (moves the thermal trip points the kernel runs the fan by). Storage: the card's free
-    space, adding games over Wi-Fi, box art, rescan. System: console names by region, time zone, 24-hour clock, the
-    date and time by hand, software update, versions.
-  - Add games over Wi-Fi: a sheet with a QR code and address; the page it serves sends files
-    into the right console's folder, with progress on both ends.
-  - Software update: checks GitHub's releases once online, downloads into the other system
-    partition, then asks for a restart. On Windows the check is real and the install acted out.
-  - Wi-Fi: networks in range (strongest first, saved ones joined without a password), the
-    password keyboard (A types at the cursor, L1 / R1 move it, B deletes before it, X cycles
-    abc, ABC, 123 and #+= (every symbol), Shift twice locks capitals, Y shows the password,
-    Start joins; tapping the field puts the cursor there),
-    hidden networks by name, and Forget. On Windows the networks are made up: eight characters
-    or more join.
-  - Bluetooth: paired, connected and nearby devices; A pairs and connects, and a connected
-    one opens Disconnect and Forget. Game sound moves to headphones while they're connected
-    (bluez-alsa), and back. On Windows the devices are made up.
-  - Every setting is saved and comes back at the next start.
-- **Playing**
-  - The art grows into the game's frame while the core starts, then the game fades in.
-  - Software-rendered libretro cores, with sound paced to the audio queue and the volume
-    setting applied, and rumble through the controller and the RP5's vibration motor.
-  - Screen modes: Pixel perfect (whole-number scale), Fit and Fill, the last two scaled
-    sharp-bilinear.
-  - Home opens the Quick menu: Resume, Save, Load, Volume, Brightness, Screen, Settings, Quit.
-  - Save and Load show eight slots with real screenshots; a used slot asks for A again.
-  - Quit writes a Resume point and flies the frame back into Home's first Continue card.
-  - The made-up library's games play as a stand-in picture.
-- **Sheets**
-  - Library X: sort, favorites only.
-  - Detail More: load state, the emulator, and delete (asks first; a .cue's tracks and an
-    .m3u's discs go too, saves stay).
-  - Power: sleep, restart, turn off. On the handheld these suspend, reboot and power off,
-    after writing the game's Resume point.
-- **Small states**
-  - Low battery alert at 5% (not while charging), the empty library with Add games (Y
-    rescans), loading,
-    sleep, the volume bar and toasts.
-- **Power and idle**
-  - The power key sleeps, held it opens Power. The screen dims and then sleeps after the
-    times in Settings; a game being played only dims.
-- **Everywhere**
-  - The status pill (with the battery percentage when low or turned on), hint bar and toasts.
-  - One focus ring that glides between items on the v4 springs.
-  - Battery saver.
-  - Touch: a tap focuses, a tap on what has the focus does what A does, a drag moves the
-    focus like the D-pad, and a swipe in from the left edge goes back. `ora.touch_rotate=`
-    on the kernel command line turns touches if the panel's touch layer is mounted turned.
-- **Box art**
-  - From libretro's thumbnails (no account), matched loosely by name: once online, after
-    games arrive, and from Settings › Storage. Saved to `art/<console>/` beside the games
-    folder (`/ora/art` on the handheld), where your own PNGs also work. Continue cards show
-    the newest save's screenshot, or else the box art; they and library tiles take that
-    picture's own shape (library tiles stand on their cell's bottom edge);
-    art far outside that sits whole over a blurred fill of itself.
-- **Gameplay videos**
-  - Home plays the focused game's clip, silent and looping, where its art was, fading in
-    after 0.7 s. ffmpeg decodes it (no ffmpeg: the art stays).
-  - Clips come from ScreenScraper, after box art and from Settings › Storage › Videos, saved
-    to `videos/<console>/<game>.mp4` beside the games folder. Your own MP4s also work.
-  - ScreenScraper needs a developer id and password, and (for a bigger daily quota) your
-    member login. Type them in Settings › Storage › Developer id and ScreenScraper account;
-    they are kept in `system/screenscraper.txt`, which can also be edited by hand.
-- **Files** (Settings › Storage › Files)
-  - The card and a USB drive in the USB-C port (mounted at `/run/usb` while plugged in;
-    only disks on the USB bus), then shortcuts to Games, Saves, Box art, Videos and BIOS.
-    Folders first, then by name; games show their titles, console folders their names.
-  - The preview shows box art, a picture, or a clip (silent, after 0.7 s). A opens: a game's
-    page, pictures full screen (Left and Right for the next), videos with sound, text files
-    read-only.
-  - Y marks rows; X has Copy, Move, Rename, New folder, Info and Delete (and Eject for the
-    drive). Start pastes into the open folder while the copy runs in a thread, with its
-    progress at the top; half-copied files are `.part` until whole. Deleting a game can
-    take its saves, box art and video with it. `system` is read-only, and the card's own
-    folders can't be renamed or deleted. Leaving Files rescans the library if games moved.
-  - `ORA_USB=<folder>` stands in for a drive on a PC.
+[FEATURE_INVENTORY.md](FEATURE_INVENTORY.md) lists every feature with the files that implement
+it; [ARCHITECTURE.md](ARCHITECTURE.md) explains how the system and the interface fit together,
+and [UI_PROPOSAL.md](UI_PROPOSAL.md) where each screen and setting lives. In short:
+
+- **Home, Library and game pages** in the v4 "Glass" design: the focused game's art over its
+  blurred backdrop, a Continue row, a console row, grids per console, favorites and sorting.
+- **Playing:** software-rendered libretro cores (NES, SNES, Game Boy, GBA, Genesis,
+  PlayStation) with battery saves, eight save slots, a Resume point, screen modes and rumble.
+  Home opens the Quick menu.
+- **Settings:** display, sound, Wi-Fi, Bluetooth, controls, performance and fan profiles,
+  storage, the clock and software updates.
+- **Getting games on:** a PC, the Add games page over Wi-Fi, or Files with a USB drive; box
+  art from libretro's thumbnails and gameplay videos from ScreenScraper.
+- **Power:** sleep, dimming, the low battery alert, and turning off or restarting.
+- **Touch:** a tap focuses, a tap on what has the focus does what A does, a drag moves the
+  focus, a swipe in from the left goes back.
 
 Everything moves on the v4 springs: snap (k 700, c 41), glide (k 600, c 49) and bounce
 (k 900, c 30). Held D-pad repeats after 380 ms, then every 90 ms, then every 60 ms after a
 second. When nothing moves, ora sleeps until the next input.
 
-The made-up library has 422 generated games across seven consoles, with art painted in code.
-A real library gets the same painted art until its box art arrives.
-
 ## Not yet
 
 - **Interface:** the light theme and button maps.
-- **Device:** sleep, updates, Bluetooth, touch, rumble, the fan profiles and video clips are
-  built but not yet tried on the RP5.
 - **Games:** core options, multi-disc switching, OpenGL cores (so N64), and switching
   between the speakers and the headphone jack.
+- What has and hasn't been tried on the RP5 is tracked in
+  [HARDWARE_TEST_CHECKLIST.md](HARDWARE_TEST_CHECKLIST.md).
 
 ## Art
 
@@ -225,10 +142,15 @@ A real library gets the same painted art until its box art arrives.
 | `src/model.rs` | The library: scanned from a folder, or made up |
 | `src/platform.rs` | The machine: battery, brightness, suspend, power, storage, the clock |
 | `src/wifi.rs` | Wi-Fi through wpa_supplicant's control socket, on its own thread |
+| `src/bt.rs` | Bluetooth through `bluetoothctl`, on its own thread |
+| `src/power.rs` | Performance and fan profiles through sysfs |
+| `src/usb.rs`, `src/files.rs` | USB drives, and listing, copying and moving files |
+| `src/boxart.rs`, `src/clips.rs` | Box art from libretro's thumbnails, videos from ScreenScraper |
+| `src/video.rs` | Clips and pictures decoded by ffmpeg |
 | `src/store.rs` | `ora.conf` and `library.txt` |
 | `src/share.rs`, `share.html` | The page that adds games over Wi-Fi |
 | `src/update.rs` | Software updates from GitHub releases, into the other system partition |
 | `src/retro.rs` | The libretro frontend: loads a core and runs it a frame at a time |
 | `tools/testcore/` | A tiny libretro core for trying the frontend |
 | `os/` | The Buildroot tree for the RP5 image ([os/README.md](os/README.md)) |
-| `src/ui/` | The screens: `splash`, `home`, `library`, `detail`, `settings`, `keys` (the Wi-Fi keyboard), `play` (the game and Quick menu), `overlay` (sheets and the low battery alert) and `cards` (the settings cards they share) |
+| `src/ui/` | The screens: `splash`, `home`, `library`, `detail`, `settings`, `files`, `keys` (the on-screen keyboard), `play` (the game and Quick menu), `overlay` (sheets and dialogs), `addgames`, `bluetooth`, `covers`, `clips`, `touch`, and `cards` (the settings cards they share) |

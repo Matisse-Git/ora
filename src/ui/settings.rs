@@ -823,8 +823,8 @@ impl App {
         }
     }
 
-    /// Keeps the Wi-Fi tab in step with the Wi-Fi thread, and looks for networks every 5 s
-    /// while it is open, for as long as it is open.
+    /// Keeps the Bluetooth tab in step with the Bluetooth thread, and has it scan while the
+    /// tab is open.
     fn settings_bt(&mut self) {
         let st = self.bt_st.clone();
         self.settings.build_bt(&st);
@@ -838,6 +838,8 @@ impl App {
         *f = (*f).min(n.saturating_sub(1));
     }
 
+    /// Keeps the Wi-Fi tab in step with the Wi-Fi thread, and looks for networks every 5 s
+    /// while it is open.
     fn settings_wifi(&mut self) {
         let st = self.net.clone();
         self.settings.build_wifi(&st);

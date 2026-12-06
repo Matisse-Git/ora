@@ -5,7 +5,7 @@
 //! the Bluetooth tab is open it scans, and lists every two seconds; otherwise it only checks
 //! what is connected every few seconds, so sound can follow headphones (`State::audio`).
 //! Pairings live in /var/lib/bluetooth, which the image points at /tmp; every change is
-//! saved to `/ora/system/bluetooth.tar` (S40bluetoothd restores it at boot).
+//! saved to `/ora/system/bluetooth.tar` (S39bluetooth restores it at boot).
 
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 

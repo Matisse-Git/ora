@@ -29,7 +29,6 @@ pub const DISPLAY: Style = st(96.0, 104.0, 700, -3.0);
 pub const TITLE_XL: Style = st(80.0, 88.0, 800, -1.5);
 pub const TITLE_L: Style = st(64.0, 72.0, 800, -1.0);
 pub const TITLE_M: Style = st(48.0, 56.0, 800, -0.5);
-#[allow(dead_code)]
 pub const TITLE_S: Style = st(40.0, 48.0, 800, 0.0);
 pub const BODY: Style = st(34.0, 46.0, 500, 0.0);
 pub const LABEL: Style = st(30.0, 40.0, 700, 0.0);
@@ -213,7 +212,6 @@ impl Text {
         self.draw(g, s, st, cx - w / 2.0, y, c);
     }
 
-    #[allow(dead_code)]
     pub fn draw_right(&mut self, g: &mut Gfx, s: &str, st: Style, right: f32, y: f32, c: Col) {
         let w = self.measure(s, st);
         self.draw(g, s, st, right - w, y, c);

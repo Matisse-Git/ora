@@ -1133,7 +1133,7 @@ impl App {
     /// F3 on a PC: flips Display & Sound › Reduce transparency.
     pub fn toggle_saver(&mut self) {
         let on = !self.saver;
-        self.settings.set_from_sheet(Id::ReduceTransparency, 0, on);
+        self.settings.set_value(Id::ReduceTransparency, 0, on);
         self.settings_changed(Id::ReduceTransparency);
         self.toast(if on {
             "Reduce transparency on"

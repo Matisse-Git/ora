@@ -75,3 +75,10 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] Detail › Saves on a game with a slot save: the tiles show the save screenshots; A starts
       the game at that save (check with a real game, e.g. a SNES save mid-level)
 - [ ] Detail › Saves › B returns to the Saves button; games without saves show no Saves button
+
+## U4 — Performance in the Quick menu
+
+- [ ] In a game, Quick menu › Performance cycles Battery saver / Balanced / Max; on Max the
+      fan follows its setting and a demanding game (PS1 or N64 later) runs smoothly
+- [ ] The choice shows the same in Settings › Power › Performance and survives a reboot
+- [ ] The Quick menu fits the screen: the grid ends level with the game picture

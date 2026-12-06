@@ -11,6 +11,7 @@ use crate::art::{ArtSpec, Icon};
 use crate::gfx::{black, hex, white, RR, W};
 use crate::input::{Button, Press};
 use crate::model::{self, Save, SLOTS};
+use crate::power;
 use crate::retro::{self, Core, Dirs, Pixels};
 use crate::text::{self, Style};
 use sdl2::audio::{AudioQueue, AudioSpecDesired};
@@ -23,17 +24,20 @@ const QX: f32 = 1072.0;
 const QY: f32 = 212.0;
 const COL_W: f32 = 170.0;
 const QGAP: f32 = 24.0;
-const ROW_H: [f32; 5] = [112.0, 176.0, 96.0, 96.0, 120.0];
+/// Six rows and their gaps total 696, the height of the 4:3 picture beside them.
+const ROW_H: [f32; 6] = [100.0, 144.0, 80.0, 80.0, 96.0, 96.0];
+const ROW_GAP: f32 = 20.0;
 /// Each tile's row and column span.
-const SPANS: [(usize, usize, usize); 8] = [
+const SPANS: [(usize, usize, usize); 9] = [
     (0, 0, 4),
     (1, 0, 2),
     (1, 2, 4),
     (2, 0, 4),
     (3, 0, 4),
     (4, 0, 2),
-    (4, 2, 3),
-    (4, 3, 4),
+    (4, 2, 4),
+    (5, 0, 2),
+    (5, 2, 4),
 ];
 const RESUME: usize = 0;
 const SAVE: usize = 1;
@@ -41,8 +45,9 @@ const LOAD: usize = 2;
 const VOLUME: usize = 3;
 const BRIGHTNESS: usize = 4;
 const SCREEN: usize = 5;
-const SETTINGS: usize = 6;
-const QUIT: usize = 7;
+const PERFORMANCE: usize = 6;
+const SETTINGS: usize = 7;
+const QUIT: usize = 8;
 const MODES: [&str; 3] = ["Pixel perfect", "Fit", "Fill"];
 /// How each screen mode is saved in `ora.conf` (`screen_mode`).
 const MODE_KEYS: [&str; 3] = ["pixel_perfect", "fit", "fill"];
@@ -293,7 +298,7 @@ impl PlayState {
 fn tile(i: usize, rise: f32) -> RR {
     let (row, c0, c1) = SPANS[i];
     let n = (c1 - c0) as f32;
-    let y = QY + ROW_H[..row].iter().sum::<f32>() + row as f32 * QGAP + rise;
+    let y = QY + ROW_H[..row].iter().sum::<f32>() + row as f32 * ROW_GAP + rise;
     RR::new(
         QX + c0 as f32 * (COL_W + QGAP),
         y,
@@ -654,7 +659,7 @@ impl App {
         if self.play.slots.is_some() {
             return self.slots_tap(x, y);
         }
-        let i = (0..8).find(|&i| tile(i, 0.0).contains(x, y))?;
+        let i = (0..SPANS.len()).find(|&i| tile(i, 0.0).contains(x, y))?;
         let was = self.play.focus == i;
         self.play.focus = i;
         self.play.col = SPANS[i].1;
@@ -782,7 +787,7 @@ impl App {
                     self.settings_changed(id);
                     return;
                 }
-                let next = (0..8).find(|&j| {
+                let next = (0..SPANS.len()).find(|&j| {
                     SPANS[j].0 == row && {
                         let here = SPANS[f].1 as i32;
                         let there = SPANS[j].1 as i32;
@@ -819,10 +824,10 @@ impl App {
                 };
                 // Back to the column focus came from.
                 let col = self.play.col;
-                let j = (0..8)
+                let j = (0..SPANS.len())
                     .filter(|&j| SPANS[j].0 == nr)
                     .find(|&j| SPANS[j].1 <= col && col < SPANS[j].2)
-                    .unwrap_or_else(|| (0..8).find(|&j| SPANS[j].0 == nr).unwrap_or(0));
+                    .unwrap_or_else(|| (0..SPANS.len()).find(|&j| SPANS[j].0 == nr).unwrap_or(0));
                 self.play.focus = j;
             }
             Button::A if !p.repeat => match f {
@@ -842,6 +847,11 @@ impl App {
                     p.frame.set(p.menu_rect());
                     self.conf.set("screen_mode", MODE_KEYS[self.play.mode]);
                     self.conf_dirty = Some(self.now);
+                }
+                PERFORMANCE => {
+                    let i = (self.settings.choice(Id::Performance) + 1) % power::PERFORMANCE.len();
+                    self.settings.set_value(Id::Performance, i, false);
+                    self.settings_changed(Id::Performance);
                 }
                 SETTINGS => self.settings_open(From::Quick),
                 QUIT => self.quit_game(),
@@ -1252,7 +1262,7 @@ impl App {
         let g = self.play.game.unwrap_or(0);
         let focus = self.play.focus;
         let open = self.play.slots.is_none() && self.screen == Screen::Quick;
-        for i in 0..8 {
+        for i in 0..SPANS.len() {
             let on = open && i == focus;
             let lift = 1.0 + 0.03 * self.lifts.get(30_000 + i as u32);
             let mut r = tile(i, rise).scaled(lift);
@@ -1291,8 +1301,8 @@ impl App {
                             .flatten();
                         let tex = match &png {
                             _ if self.saver => None,
-                            Some(png) => self.a.shot(png, 364, 176, now),
-                            None => self.a.art(sv.shot, 364, 176, now),
+                            Some(png) => self.a.shot(png, 364, ROW_H[1] as u32, now),
+                            None => self.a.art(sv.shot, 364, ROW_H[1] as u32, now),
                         };
                         if self.saver {
                             self.g.fill_rr(r, hex(0x222226, 1.0));
@@ -1327,13 +1337,19 @@ impl App {
                     let ic = if i == VOLUME { Icon::Volume } else { Icon::Sun };
                     self.icon(ic, r.x + 30.0, cy - 20.0, 40.0, black(1.0));
                 }
-                SCREEN => {
+                SCREEN | PERFORMANCE => {
+                    // A cycles: icon, the current choice, and a dot for each.
                     self.card_surface(r, on, false);
-                    self.icon(Icon::Screen, r.x + 28.0, cy - 20.0, 40.0, white(1.0));
-                    let mode = self.play.mode;
+                    let (ic, now_i, label) = if i == SCREEN {
+                        (Icon::Screen, self.play.mode, MODES[self.play.mode])
+                    } else {
+                        let p = self.settings.choice(Id::Performance);
+                        (Icon::Chip, p, power::PERFORMANCE[p])
+                    };
+                    self.icon(ic, r.x + 28.0, cy - 20.0, 40.0, white(1.0));
                     self.t.draw(
                         &mut self.g,
-                        MODES[mode],
+                        label,
                         SMALL,
                         r.x + 28.0 + 40.0 + 16.0,
                         cy - 18.0,
@@ -1341,7 +1357,7 @@ impl App {
                     );
                     for d in 0..3 {
                         let x = r.x + r.w - 28.0 - 46.0 + d as f32 * 18.0;
-                        let a = if d == mode { 1.0 } else { 0.3 };
+                        let a = if d == now_i { 1.0 } else { 0.3 };
                         self.g
                             .fill_rr(RR::new(x, cy - 5.0, 10.0, 10.0, 5.0), white(a));
                     }
@@ -1353,9 +1369,15 @@ impl App {
                     } else {
                         (Icon::Quit, "Quit", hex(CORAL, 1.0))
                     };
-                    self.icon(ic, r.cx() - 18.0, cy - 40.0, 36.0, c);
-                    self.t
-                        .draw_center(&mut self.g, label, SMALL, r.cx(), cy + 4.0, white(1.0));
+                    self.icon(ic, r.x + 28.0, cy - 18.0, 36.0, c);
+                    self.t.draw(
+                        &mut self.g,
+                        label,
+                        SMALL,
+                        r.x + 28.0 + 40.0 + 16.0,
+                        cy - 18.0,
+                        white(1.0),
+                    );
                 }
             }
         }

@@ -391,7 +391,7 @@ impl App {
     fn sheet_changed(&mut self, id: Id, i: usize, on: bool) {
         match id {
             Id::TimeZone | Id::Clock24 => {
-                self.settings.set_from_sheet(id, i, on);
+                self.settings.set_value(id, i, on);
                 self.settings_changed(id);
                 self.clock_sheet_refresh();
             }

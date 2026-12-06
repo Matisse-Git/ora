@@ -11,7 +11,7 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
-| Rust, UI (`src/ui`) | 10,211 lines | 10,399 | +188 (U1 Forget dialogs, U5 Continue feature, U2's three new sheets, U3's Detail Saves) |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,426 | +215 (U1 Forget dialogs, U5 Continue feature, U2's three new sheets, U3's Detail Saves, U4's tile) |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,237 | +85 (Batch 2's explicit console table and tests; Batch 4's shared fetch module and its tests) |
 | Unit tests | 15 | 19 | +4 |
 | Inputs from power to game | 2 | 2 | — |
@@ -231,3 +231,27 @@ Checked: release build, 19 tests; Screen set to Fill in a game, `ora.conf` has
 save whose background is magenta, Detail › Saves › A starts the game on the magenta frame,
 and Quick menu › Load › A loads it the same way; Detail without saves shows no Saves button;
 the Home, Library, Power and Quick screenshots are unchanged.
+
+### U4 — Performance in the Quick menu
+
+The Quick menu gets a sixth row (`UI_PROPOSAL.md` U-041, the design pass done in place):
+
+| Row | Before | After |
+|---|---|---|
+| 1 | Resume | Resume |
+| 2 | Save · Load | Save · Load |
+| 3–4 | Volume, Brightness | Volume, Brightness |
+| 5 | Screen · Settings · Quit | Screen · **Performance** |
+| 6 | — | Settings · Quit |
+
+Performance is drawn like Screen (icon, the current profile, three dots) and A cycles Battery
+saver → Balanced → Max. It sets the same stored setting as Settings › Power › Performance,
+through `settings_changed`, so the profile applies at once and is saved. Settings and Quit
+become wide tiles with the icon beside the label. Row heights went down (Resume 112→100,
+Save/Load 176→144, sliders 96→80, gaps 24→20 between rows) so the grid still ends level with
+the 4:3 picture beside it; columns are unchanged.
+
+Checked: release build, 19 tests; screenshots of the Quick menu on Resume, Brightness,
+Settings and Performance; A on Performance shows Max and `ora.conf` has `performance = 2`;
+Down from Brightness reaches Screen, then Settings; Load's picture asked at its new height;
+every other baseline screenshot unchanged.

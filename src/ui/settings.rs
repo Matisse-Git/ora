@@ -443,10 +443,15 @@ impl SettingsState {
             .find(|c| c.id == id)
     }
 
-    /// Sets a card in a sheet's choice back here: the time zone, the 24-hour clock.
-    pub(super) fn set_from_sheet(&mut self, id: Id, i: usize, on: bool) {
+    /// Sets a stored setting from outside its tab: the Date and time sheet, the Quick menu's
+    /// Performance tile, F3. `i` for a pick or choice, `on` for a switch.
+    pub(super) fn set_value(&mut self, id: Id, i: usize, on: bool) {
         match self.find_mut(id).map(|c| &mut c.kind) {
             Some(Kind::Pick { i: x, .. }) => *x = i,
+            Some(Kind::Choice { i: x, pill, .. }) => {
+                *x = i;
+                pill.jump(i as f32);
+            }
             Some(Kind::Switch { on: x, knob, .. }) => {
                 *x = on;
                 knob.jump(if on { 1.0 } else { 0.0 });

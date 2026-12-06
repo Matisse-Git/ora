@@ -81,7 +81,7 @@ Every menu row and setting is listed in full, with its file and line, in `UI_AUD
 | F-59 | Software volume (squared curve) | `ui/play.rs` `core_run` |
 | F-60 | Rumble to controller or RP5 haptics, gated by Vibration | `input.rs` `rumble`, `retro.rs` `rumble`, `ui/mod.rs` `rumble` |
 | F-61 | Analog sticks to the core (RetroPad analog) | `input.rs` `retro_pad`, `retro.rs` `input_state` |
-| F-62 | Quick menu over the paused game: Resume, Save, Load, Volume, Brightness, Screen, Settings, Quit | `ui/play.rs` `quick_*` |
+| F-62 | Quick menu over the paused game: Resume, Save, Load, Volume, Brightness, Screen, Performance (U4), Settings, Quit | `ui/play.rs` `quick_*` |
 | F-63 | Quit flies the frame into Home's first Continue card and adds play time | `ui/play.rs` `quit_game` |
 | F-64 | Settings reachable from the Quick menu; B returns to it | `ui/settings.rs` `From::Quick` |
 | F-65 | Core option override: Game Boy colorization off | `retro.rs` `default_override` |
@@ -170,7 +170,7 @@ Every key must still be read with the same meaning, or migrated, after the refac
 | `stick_moves_focus` | on/off (on) | Controls | `input.rs` |
 | `dead_zone` | 0–100 (30) | Controls | `input.rs` (÷200) |
 | `vibration` | on/off (on) | Controls | `App::rumble` |
-| `performance` | 0–2 (1) | Power › Performance | `power::set_performance` |
+| `performance` | 0–2 (1) | Power › Performance, Quick › Performance | `power::set_performance` |
 | `fan` | 0–2 (1) | Power › Fan | `power::set_fan` |
 | `console_names` | 0–2 (0) | Games › Console names | `Model::set_region` |
 | `time_zone` | zone name (`Etc/UTC`) | System › Date and time › Time zone | `platform::set_time_zone`, Wi-Fi country |

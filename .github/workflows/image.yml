@@ -130,6 +130,15 @@ jobs:
           path: ${{ env.OUT }}/graphs/*.csv
           if-no-files-found: ignore
 
+      # The kernel's final configuration, to check what ora.fragment turned off.
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: kernel-config
+          path: ${{ env.OUT }}/build/linux-[0-9]*/.config
+          include-hidden-files: true
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: ora-rp5

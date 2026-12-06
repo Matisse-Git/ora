@@ -8,3 +8,37 @@ CONFIG_EXTRA_FIRMWARE="qcom/a650_gmu.bin qcom/a650_sqe.fw qcom/sm8250/a650_zap.m
 CONFIG_EXTRA_FIRMWARE_DIR="external-firmware"
 # Fan profiles (Settings › Performance) move the thermal zones' active trip points.
 CONFIG_THERMAL_WRITABLE_TRIPS=y
+
+# Not on a handheld (DEAD_CODE.md C-01…C-16, Batch 8). Each was checked against what runs on
+# the RP5; none is used.
+# No hypervisor: ora runs on the bare SoC. The virtio core stays (remoteproc selects it for
+# the DSPs); only the virtual-machine devices go.
+# CONFIG_XEN is not set
+# CONFIG_VIRTUALIZATION is not set
+# CONFIG_VIRTIO_MENU is not set
+# CONFIG_VIRTIO_BLK is not set
+# CONFIG_VIRTIO_NET is not set
+# CONFIG_VIRTIO_CONSOLE is not set
+# CONFIG_HW_RANDOM_VIRTIO is not set
+# One memory node.
+# CONFIG_NUMA is not set
+# No network file systems.
+# CONFIG_NFS_FS is not set
+# CONFIG_NFSD is not set
+# No firewall, NAT, bridge, VLAN or VPN.
+# CONFIG_NETFILTER is not set
+# CONFIG_BRIDGE is not set
+# CONFIG_VLAN_8021Q is not set
+# CONFIG_WIREGUARD is not set
+# CONFIG_TUN is not set
+# The root and updates are zstd squashfs (BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD, patch-image.sh).
+# Xattr support stays: it costs little and the root has to mount.
+# CONFIG_SQUASHFS_XZ is not set
+# CONFIG_SQUASHFS_LZO is not set
+# CONFIG_SQUASHFS_ZLIB is not set
+# ora draws its own splash; no penguin.
+# CONFIG_LOGO is not set
+# Both boot entries say video=efifb:off.
+# CONFIG_FB_EFI is not set
+# The RP5 has no modem.
+# CONFIG_QCOM_Q6V5_MSS is not set

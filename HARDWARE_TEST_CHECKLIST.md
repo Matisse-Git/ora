@@ -97,3 +97,10 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] Normal boot: `wifi.txt` still has the `--- wpa_cli status` part, `sound.txt` the mixer
       dump, and `dmesg.txt`/`input.txt` appear (the switch is on by default)
 - [ ] Boot log entry: the same logs, and the boot messages stay up a few seconds
+
+## Batch 8 — kernel options off
+
+- [ ] Boots to Home with both boot entries; no penguin logo with the boot log entry
+- [ ] Sound from speakers and headphones (the DSPs start: remoteproc still has virtio)
+- [ ] Wi-Fi joins and Add games works; Bluetooth pad and headphones connect
+- [ ] Sleep and wake; USB drive mounts in Files; Software update finds updates

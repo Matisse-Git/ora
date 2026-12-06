@@ -298,3 +298,22 @@ P-08 `wpa_cli` and P-09 `aplay` stay: the diagnostics still use them.
 
 Checked: `sh -n` on every changed script; the switch tested with and without `ora.debug`
 and `ALWAYS`. The CI image build and the hardware are the real checks.
+
+### Batch 8 — Kernel: proven dead
+
+`ora.fragment` turns off what a handheld never uses (C-01, C-02, C-03, C-05, C-08, C-09,
+C-10, C-16): Xen and KVM, the virtio devices (block, net, console, RNG, PCI, MMIO,
+balloon), NUMA, NFS client and server, netfilter (iptables, nftables, NAT), bridge, VLAN,
+WireGuard, TUN, the XZ/LZO/zlib squashfs decompressors, the boot logo, `FB_EFI`, and the
+modem remoteproc. Two changes from the plan, both found in the config:
+
+- The virtio core stays: `REMOTEPROC` selects it, and the audio DSPs need remoteproc. Only
+  the virtual-machine device drivers go.
+- `SQUASHFS_XATTR` stays: it is a few KB and the root file system must mount.
+
+`image.yml` now uploads the kernel's final `.config` (`kernel-config`), so what really got
+turned off can be checked: an option that something else selects stays on whatever the
+fragment says.
+
+Checked: CI image build on the branch (below); the uploaded `.config` against the list above.
+Hardware: the whole checklist section, since it's the kernel.

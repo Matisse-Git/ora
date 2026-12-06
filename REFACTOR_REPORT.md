@@ -7,9 +7,10 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 
 | Metric | Baseline (build-30) | Now | Change |
 |---|---|---|---|
-| Card image (`ora-rp5.img.xz`) | 64.03 MB | 62.52 MB (Batches 0–10, run 47668323478) | −1.51 MB |
+| Card image (`ora-rp5.img.xz`) | 64.03 MB | 61.09 MB (Batches 0–12, run 47673156797) | −2.94 MB |
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel modules (installed) | 13.12 MB | 11.57 MB (Batches 8–10) | −1.55 MB |
+| ffmpeg (installed) | 25.13 MB | 22.09 MB (Batch 12) | −3.04 MB |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
 | Rust, UI (`src/ui`) | 10,211 lines | 10,426 | +215 (U1 Forget dialogs, U5 Continue feature, U2's three new sheets, U3's Detail Saves, U4's tile) |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,237 | +85 (Batch 2's explicit console table and tests; Batch 4's shared fetch module and its tests) |
@@ -42,7 +43,8 @@ New findings for later batches (not yet scheduled, recorded so they aren't lost)
   at build time; the `.hwdb` text is only needed to rebuild it. Removing the text after the
   build (keeping `hwdb.bin`) would be a post-build step. Needs checking that Buildroot
   generates `hwdb.bin` (`BR2_PACKAGE_EUDEV_ENABLE_HWDB`) and that nothing runs
-  `--update` on the device. Fits Batch 12 (asks first).
+  `--update` on the device. Fits Batch 12 (asks first). *Resolved in Batch 12: never in
+  the image.*
 - **mesa's `libgallium`, 19.8 MB** is already freedreno only (the defconfig selects no
   other Gallium driver), so there is nothing to drop there.
 - **ffmpeg, 25.1 MB** is already P-11 in Batch 12.
@@ -362,7 +364,7 @@ Btrfs/F2FS/ISO9660 options are unchanged. Card image: 63.93 MB (main, Batches 0�
 62.94 MB (Batch 8) → 62.52 MB (Batches 9–10). Kernel modules: 13.12 → 11.57 MB.
 Merged to main as `7b33444`.
 
-### Batch 12 — Package trims: findings so far (nothing changed yet)
+### Batch 12 — Package trims
 
 - **P-10 util-linux: dropped.** On the first boot, `S20storage` formats the ORA partition
   when `blkid` doesn't report a `TYPE=`. Without util-linux, BusyBox's `blkid` answers, and
@@ -378,7 +380,12 @@ Merged to main as `7b33444`.
   writes raw frames and raw PCM to a pipe (`video.rs`). A new CI step (`check-ffmpeg.sh`)
   runs the built Arm `ffmpeg` under qemu with ora's exact arguments for the looping clip,
   the whole clip, its sound and a still picture, on a test MP4 (H.264 + AAC) and a PNG, and
-  fails the build if any writes too little. The size gain is in the CI run below.
-- **eudev hwdb text (9 MB in Batch 0):** probably never in the image. Buildroot normally
-  compiles `hwdb.bin` and deletes `hwdb.d` when it builds the root filesystem, and the size
-  stats are taken before that step. Confirm by listing the squashfs before doing anything.
+  fails the build if any writes too little. Its first run failed on the sound (the muxer
+  name above); after the fix all four pass (run 47673156797). ffmpeg installed: 25.13 →
+  22.09 MB; card image 62.52 → 61.09 MB.
+- **eudev hwdb text (9 MB in Batch 0): never in the image, nothing to do.** Buildroot
+  2026.11's eudev recipe compiles `hwdb.bin` into `/usr/lib/udev` at target-finalize, and
+  its top-level `Makefile` (`ROOTFS_RM_HWDB_DATA`, a rootfs pre-command hook) deletes
+  `/etc/udev/hwdb.d` and `/usr/lib/udev/hwdb.d` before any filesystem image is made. The
+  size stats are collected before that hook, which is why the 9 MB showed up there. The
+  CI summary now lists every `hwdb` path in the squashfs, so a change would show.

@@ -111,3 +111,8 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] Touchscreen, LEDs, rumble, speakers and charging work as before
 - [ ] A USB drive in exFAT and one in NTFS or ext4 still mount in Files
 - [ ] Sleep and wake (hibernation is gone; suspend to RAM must still work)
+
+## Batch 12 — ffmpeg trim
+
+- [ ] A gameplay clip plays on Home after resting on a game, with the right colours
+- [ ] In Files, a video plays whole with sound, and a picture opens in the viewer

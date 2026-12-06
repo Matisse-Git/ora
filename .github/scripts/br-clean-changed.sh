@@ -2,13 +2,14 @@
 # After restoring Buildroot's output from the cache: throws away the build of whatever
 # changed since the commit that output was built from, so only that is built again.
 #
-#   br-clean-changed.sh <output dir>
+#   br-clean-changed.sh <output dir> <Buildroot dir>
 #
 # Buildroot doesn't notice a changed package recipe or kernel patch by itself. What is
 # rebuilt every time anyway (the root file system, the overlay, post-build and post-image)
 # needs nothing here. A changed defconfig never gets this far: it is part of the cache key.
 set -euo pipefail
 OUT=$1
+BR=$2
 
 fresh() {
 	echo "$1: starting from scratch"
@@ -20,6 +21,11 @@ fresh() {
 OLD=$(cat "$OUT/.ora-commit")
 CHANGED=$(git diff --name-only "$OLD" HEAD -- os) || fresh "commit $OLD isn't in the history"
 echo "Cached output is from $OLD."
+
+# Buildroot and this repository are checked out afresh each run, so their files are newer
+# than the cached stamps, and Buildroot would redo steps (a package's configuration, say)
+# whose sources were trimmed away. Everything that really changed is cleaned below.
+find "$BR" os -exec touch -h -d 2000-01-01 {} +
 
 clean=()
 for f in $CHANGED; do

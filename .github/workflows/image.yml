@@ -83,7 +83,7 @@ jobs:
 
       - name: Clean what changed since then
         if: steps.output.outputs.cache-matched-key != ''
-        run: bash .github/scripts/br-clean-changed.sh "$OUT"
+        run: bash .github/scripts/br-clean-changed.sh "$OUT" "$RUNNER_WORKSPACE/buildroot"
 
       - name: Configure
         run: make -C "$RUNNER_WORKSPACE/buildroot" O="$OUT" BR2_EXTERNAL="$GITHUB_WORKSPACE/os" ora_rp5_defconfig

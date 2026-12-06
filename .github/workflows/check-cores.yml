@@ -1,0 +1,36 @@
+# Opens every libretro core in the newest release's system, on an Arm runner, inside that
+# system (chroot), the way ora does: dlopen, then retro_api_version. Says why one fails.
+name: Check cores
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the newest system
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern system.squashfs
+          sudo unsquashfs -q -d root system.squashfs
+      - name: Open each core
+        run: |
+          gcc -O2 -o dltest .github/tools/dltest.c
+          sudo cp dltest root/tmp/
+          sudo chroot root /tmp/dltest $(cd root && ls usr/lib/libretro/*.so | sed 's#^#/#')
+      - name: What each core needs
+        if: always()
+        run: |
+          for c in root/usr/lib/libretro/*.so; do
+            echo "== $c"
+            readelf -d "$c" | grep NEEDED || true
+          done
+          ls -la root/usr/lib/libretro root/lib | head -60

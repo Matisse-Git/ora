@@ -475,7 +475,12 @@ impl Core {
     }
 
     unsafe fn start(lib_path: &Path, rom: &Path, sram: Option<PathBuf>) -> Result<Core, String> {
-        let lib = Library::new(lib_path).map_err(|e| format!("can't open the core: {e}"))?;
+        let lib = Library::new(lib_path).map_err(|e| {
+            // libloading's own text is only "dlopen failed"; the reason is its source.
+            let why = std::error::Error::source(&e).map_or(e.to_string(), |s| s.to_string());
+            eprintln!("ora: can't open {}: {why}", lib_path.display());
+            format!("can't open the core: {why}")
+        })?;
         macro_rules! sym {
             ($name:literal) => {
                 *lib.get(concat!($name, "\0").as_bytes())

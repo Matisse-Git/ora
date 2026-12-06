@@ -104,3 +104,10 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] Sound from speakers and headphones (the DSPs start: remoteproc still has virtio)
 - [ ] Wi-Fi joins and Add games works; Bluetooth pad and headphones connect
 - [ ] Sleep and wake; USB drive mounts in Files; Software update finds updates
+
+## Batches 9 and 10 — more kernel options, other handhelds' patches
+
+- [ ] Both panels still light up (the Visionox and the CH13726A variant, whichever yours is)
+- [ ] Touchscreen, LEDs, rumble, speakers and charging work as before
+- [ ] A USB drive in exFAT and one in NTFS or ext4 still mount in Files
+- [ ] Sleep and wake (hibernation is gone; suspend to RAM must still work)

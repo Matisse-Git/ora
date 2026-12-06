@@ -334,3 +334,24 @@ Kept, and why:
   `/proc/config.gz` is also how to confirm these batches on the handheld.
 
 Checked: built in the CI image run after Batch 10 (together); the `kernel-config` artifact.
+
+### Batch 10 — Other handhelds' kernel patches
+
+None of these drivers' compatibles is in the RP5 devicetrees (`os/board/rp5/dts`):
+
+| Item | Patch | Done |
+|---|---|---|
+| K-01 | 0047 AW88166 amp (AYN Odin 2) | patch removed; upstream driver off |
+| K-03 | 0060 Mangmi Pocket Max joypad | patch removed (it adds the driver) |
+| K-04 | 0061 AW200XX LED supply | patch removed; upstream driver off |
+| K-05 | 0063 HL7139 charge pump (Mangmi) | patch removed |
+| K-07 | 0065 Hynitron CST66xx touchscreen | patch removed |
+| K-02 | 0057 Chipone ICNA35XX panel | **patch kept**, driver off: 0058 (the RP5's CH13726A panel) edits the same Kconfig and Makefile lines and might no longer apply |
+| K-06 | 0064 Mangmi Air Y Pro panel | **patch kept**, driver off, same reason |
+| K-09 | 0104 Retroid Pocket 6 panel | **kept**: it edits the RP5's own Visionox panel driver, which 0105 and 0506 patch after it |
+| K-08 | 0066/0067 PM8150L LCDB | **kept**: 0067 edits `pm8150l.dtsi`, which the RP5 includes; proving the dtb unchanged takes a second build to compare |
+
+The five removed patches touch no file any later patch touches, so the rest still apply in
+the same order.
+
+Checked: CI image build on the branch with Batches 9 and 10 (below).

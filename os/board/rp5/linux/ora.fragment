@@ -53,3 +53,13 @@ CONFIG_THERMAL_WRITABLE_TRIPS=y
 # CONFIG_BPF_SYSCALL is not set
 # CONFIG_PROFILING is not set
 # CONFIG_SLUB_DEBUG is not set
+
+# Batch 10 (DEAD_CODE.md K-01…K-07): other handhelds' drivers, none in the RP5 devicetrees.
+# The patches for the AW88166 amp, the Mangmi joypad and charge pump, the AW200XX LED supply
+# and the Hynitron touchscreen are gone; these two drivers are upstream, so they go here.
+# CONFIG_SND_SOC_AW88166 is not set
+# CONFIG_LEDS_AW200XX is not set
+# The Chipone and Mangmi Air panels' patches stay (0058, which the RP5 needs, edits the same
+# lines); the panels aren't built.
+# CONFIG_DRM_PANEL_CHIPONE_ICNA35XX is not set
+# CONFIG_DRM_PANEL_MANGMI_AIR_Y_PRO is not set

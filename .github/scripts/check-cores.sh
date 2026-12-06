@@ -13,7 +13,8 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 
 syms() { # syms <file> <defined|undefined>: global dynamic symbols, without @VERSION
-	readelf --dyn-syms -W "$1" 2>/dev/null | awk -v want="$2" '
+	# Not every *.so* is ELF (linker scripts, gdb helpers): those just define nothing.
+	{ readelf --dyn-syms -W "$1" 2>/dev/null || true; } | awk -v want="$2" '
 		$1 ~ /:$/ && NF >= 8 {
 			i = 7; while ($i ~ /^\[/) i++   # Arm marks some symbols [VARIANT_PCS]
 			ndx = $i; name = $(i + 1); sub(/@.*/, "", name)

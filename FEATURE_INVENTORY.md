@@ -58,8 +58,8 @@ Every menu row and setting is listed in full, with its file and line, in `UI_AUD
 | F-38 | Library grid per shelf: tall/square/wide shapes, focused name, favorite badges, scrollbar | `ui/library.rs` |
 | F-39 | Library L1/R1 change console, L2/R2 jump a letter (with letter flash), Y favorite | `ui/library.rs` `lib_press` |
 | F-40 | Library options: Sort by (Title/Year/Most played), Favorites only — persisted | `ui/overlay.rs` `lib_sheet`, `ui/settings.rs` `library_conf` |
-| F-41 | Game detail: art, title, meta, blurb; Resume / Start over or Play; Favorite; More | `ui/detail.rs` |
-| F-42 | Detail More: saves count, emulator name, Delete game (confirm; .cue tracks/.m3u discs too, saves kept) | `ui/overlay.rs` `game_sheet`, `alert_delete`, `model.rs` `delete_files` |
+| F-41 | Game detail: art, title, meta, blurb; Resume / Start over or Play; Saves (only with saves: the Load slots, A starts the game from that save, U3); Favorite; More | `ui/detail.rs`, `ui/play.rs` `slots_*` |
+| F-42 | Detail More: emulator name, Delete game (confirm; .cue tracks/.m3u discs too, saves kept) | `ui/overlay.rs` `game_sheet`, `alert_delete`, `model.rs` `delete_files` |
 | F-43 | Console names by region (Americas / Europe / Japan) | `model.rs` `set_region`, Settings › Games |
 | F-44 | Library scan: per-console extensions, `.cue`/`.m3u` hide their parts, cleaned titles | `model.rs` `scan`, `listed_files`, `clean_title` |
 | F-45 | Favorites and play time persisted (`library.txt`) | `store.rs`, `model.rs` `save_data` |
@@ -76,7 +76,7 @@ Every menu row and setting is listed in full, with its file and line, in `UI_AUD
 | F-54 | Resume point: written on Quit, sleep-to-off, power off; Resume / Start over | `ui/play.rs` `quit_game`, `play_stop` |
 | F-55 | Save states: 8 slots with screenshots; overwrite asks for A again | `ui/play.rs` `slots_*`, `model.rs` `read_saves` |
 | F-56 | Load: slots + Resume point | `ui/play.rs` `slots_open(true)` |
-| F-57 | Screen modes: Pixel perfect, Fit, Fill; sharp-bilinear scaling | `ui/play.rs` `MODES`, `core_sharpen` |
+| F-57 | Screen modes: Pixel perfect, Fit, Fill; sharp-bilinear scaling; the last one chosen is kept for the next game and after a restart (U3) | `ui/play.rs` `MODES`, `core_sharpen` |
 | F-58 | Audio paced to the queue (±2% speed nudge) | `ui/play.rs` `core_run` |
 | F-59 | Software volume (squared curve) | `ui/play.rs` `core_run` |
 | F-60 | Rumble to controller or RP5 haptics, gated by Vibration | `input.rs` `rumble`, `retro.rs` `rumble`, `ui/mod.rs` `rumble` |
@@ -119,7 +119,7 @@ Every menu row and setting is listed in full, with its file and line, in `UI_AUD
 | F-97 | Performance profiles: Battery saver / Balanced / Max (CPU + GPU governors, CPU cap) (HW) | `power.rs` `set_performance` |
 | F-98 | Fan profiles: Quiet / Auto / Cool by shifting active trip points (HW) | `power.rs` `set_fan`, `ora.fragment` |
 | F-99 | Boot fan speed, PWM fan cooling map | patch `9997-set-boot-fanspeed`, `sm8250-pwm-fan-cooling.dtsi` |
-| F-100 | Visual battery saver (no blur, solid surfaces) — keyboard F3 only | `ui/mod.rs` `toggle_saver`, `debug` |
+| F-100 | Reduce transparency (no blur, solid surfaces): Display & Sound switch, saved; F3 on a PC flips the same switch (U3; was keyboard-only "battery saver") | `ui/mod.rs` `toggle_saver`, `debug` |
 
 ## 7. Connectivity and services
 
@@ -177,6 +177,8 @@ Every key must still be read with the same meaning, or migrated, after the refac
 | `clock_24h` | on/off (off) | System › Date and time › 24-hour clock | clock text |
 | `sort` | title/year/played | Library options | `Model::sort` |
 | `favorites_only` | on/off (off) | Library options | `Model::fav_only` |
+| `screen_mode` | pixel_perfect/fit/fill (fit) | Quick › Screen (U3) | `PlayState::mode` |
+| `reduce_transparency` | on/off (off) | Display & Sound › Reduce transparency (U3) | `App::saver` |
 
 Other persisted state: `library.txt`, `screenscraper.txt`, `wpa_supplicant.conf`,
 `bluetooth.tar`, `clock`, `clock-offset`, saves, art, videos (see `ARCHITECTURE.md` §4).

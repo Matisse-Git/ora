@@ -257,8 +257,8 @@ impl App {
                 1 => {
                     let g = self.m.recent[i];
                     let r = self.home_rect(1, i, false).scaled(1.0 + LIFT);
-                    let resume = self.m.games[g].resume;
-                    self.play_launch(g, r, Screen::Home, resume);
+                    let state = self.m.games[g].resume.then_some("resume");
+                    self.play_launch(g, r, Screen::Home, state);
                 }
                 _ => {
                     let shelf = self.m.shelves()[i];

@@ -66,7 +66,7 @@ impl App {
         self.vis_status.v = 0.0;
     }
 
-    /// 0 until the bloom at 1100 ms, then up over 300 ms. Battery saver skips it.
+    /// 0 until the bloom at 1100 ms, then up over 300 ms. Reduce transparency skips it.
     pub(super) fn splash_bloom(&self) -> f32 {
         match &self.splash {
             Some(s) => {

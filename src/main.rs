@@ -3,7 +3,7 @@
 //! On Windows it runs in a window scaled from 1920×1080 (F11 for fullscreen).
 //! On the handheld, `--device` runs it full screen on KMS/DRM, turned to suit the panel.
 //!
-//! Debug keys: F3 battery saver, F4 a 5% battery, F11 fullscreen. `--empty` starts with an
+//! Debug keys: F3 reduce transparency, F4 a 5% battery, F11 fullscreen. `--empty` starts with an
 //! empty library.
 //!
 //! Settings, favorites and play time are kept in `--data <dir>` (`/ora/system` on the

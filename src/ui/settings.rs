@@ -176,6 +176,11 @@ impl SettingsState {
                         "Battery percentage",
                         conf.flag("battery_percent", false),
                     ),
+                    Card::switch(
+                        Id::ReduceTransparency,
+                        "Reduce transparency",
+                        conf.flag("reduce_transparency", false),
+                    ),
                 ],
             ),
             (
@@ -281,6 +286,7 @@ impl SettingsState {
         conf.set("dim", self.choice(Id::Dim));
         conf.set("sleep", self.choice(Id::Sleep));
         conf.set_flag("battery_percent", self.battery_pct());
+        conf.set_flag("reduce_transparency", self.on(Id::ReduceTransparency));
         conf.set_flag("wifi", self.wifi_on());
         conf.set_flag("bluetooth", self.bt_on());
         conf.set_flag("stick_moves_focus", self.on(Id::StickFocus));
@@ -472,6 +478,10 @@ impl SettingsState {
 
     fn on(&self, id: Id) -> bool {
         self.find(id).is_some_and(|c| c.is_on())
+    }
+
+    pub fn reduce_transparency(&self) -> bool {
+        self.on(Id::ReduceTransparency)
     }
 
     pub fn battery_pct(&self) -> bool {
@@ -715,6 +725,7 @@ impl App {
                 self.clock = self.clock_text();
             }
             Id::Clock24 => self.clock = self.clock_text(),
+            Id::ReduceTransparency => self.saver = self.settings.reduce_transparency(),
             Id::BtOn => {
                 let on = self.settings.bt_on();
                 self.bt.send(bt::Cmd::Power(on));

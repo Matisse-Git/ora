@@ -11,7 +11,7 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
-| Rust, UI (`src/ui`) | 10,211 lines | 10,316 | +105 (U1 Forget dialogs, U5 Continue feature, U2's three new sheets) |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,399 | +188 (U1 Forget dialogs, U5 Continue feature, U2's three new sheets, U3's Detail Saves) |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,237 | +85 (Batch 2's explicit console table and tests; Batch 4's shared fetch module and its tests) |
 | Unit tests | 15 | 19 | +4 |
 | Inputs from power to game | 2 | 2 | — |
@@ -211,3 +211,23 @@ Checked: release build, 19 tests; screenshots of all seven tabs and the three sh
 zone set to Dublin and 24-hour clock on from the Date and time sheet: `ora.conf` has
 `time_zone = Europe/Dublin` and `clock_24h = on`, and a restart shows both; Videos sheet Get
 without an account says "Not set up" as before.
+
+### U3 — Remembered choices and Detail › Saves
+
+- **B-02:** Quick menu › Screen is saved as `screen_mode` (`pixel_perfect`, `fit`, `fill`) and
+  the next game, and the next boot, start in it. Default is still Fit.
+- **B-06:** Display & Sound › **Reduce transparency** drives the visual saver (solid surfaces,
+  no blur), saved as `reduce_transparency`. It was reachable only with a keyboard's F3, as
+  "Battery saver", the same name as the Performance profile. F3 now flips this switch.
+- **B-03 (option b):** Detail has a **Saves** button between Play (or Start over) and Favorite
+  when the game has saves. It opens the same Load tiles as the Quick menu over the Detail
+  backdrop (the panel fades out); A starts the game from that save, B goes back to Saves.
+  More › "Load state", which only showed a toast, is gone; its saves count is what the button
+  now opens. The Quick menu's Load is unchanged and uses the same code (`slots_*`).
+
+Checked: release build, 19 tests; Screen set to Fill in a game, `ora.conf` has
+`screen_mode = fill` and after a restart the Quick menu shows Fill; Reduce transparency on:
+`reduce_transparency = on` and after a restart Home is solid; with the test core and a slot-1
+save whose background is magenta, Detail › Saves › A starts the game on the magenta frame,
+and Quick menu › Load › A loads it the same way; Detail without saves shows no Saves button;
+the Home, Library, Power and Quick screenshots are unchanged.

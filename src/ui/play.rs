@@ -44,6 +44,13 @@ const SCREEN: usize = 5;
 const SETTINGS: usize = 6;
 const QUIT: usize = 7;
 const MODES: [&str; 3] = ["Pixel perfect", "Fit", "Fill"];
+/// How each screen mode is saved in `ora.conf` (`screen_mode`).
+const MODE_KEYS: [&str; 3] = ["pixel_perfect", "fit", "fill"];
+
+/// The saved screen mode; Fit when there is none.
+pub(super) fn screen_mode(saved: Option<&str>) -> usize {
+    MODE_KEYS.iter().position(|&k| Some(k) == saved).unwrap_or(1)
+}
 /// The quick menu shows the game inside this, left of the tiles.
 const MENU_W: f32 = 928.0;
 const MENU_H: f32 = 696.0;
@@ -120,8 +127,8 @@ pub struct PlayState {
     slots_vis: Fade,
     /// The frame flying into Home's first card after Quit.
     fly: Option<(ArtSpec, RectSpring)>,
-    /// Load the Resume point once the core starts.
-    resume: bool,
+    /// The save to load once the core starts: `resume`, `state1`…, or none.
+    state: Option<String>,
     /// The emulator, once it has started.
     run: Option<Run>,
     /// The picture's display aspect and height in the core's pixels, for sizing the frame.
@@ -183,7 +190,8 @@ fn set_scale(t: &Texture, smooth: bool) {
 }
 
 impl PlayState {
-    pub fn new() -> PlayState {
+    /// `mode`: the screen mode, from `screen_mode`.
+    pub fn new(mode: usize) -> PlayState {
         let now = Instant::now();
         PlayState {
             game: None,
@@ -195,7 +203,7 @@ impl PlayState {
             first: Fade::new(0.0, 120.0, 120.0),
             blur: Fade::new(1.0, 180.0, 180.0),
             menu: Fade::new(0.0, 180.0, 180.0),
-            mode: 1,
+            mode,
             focus: 0,
             col: 0,
             grid: Fade::new(0.0, 180.0, 120.0),
@@ -203,7 +211,7 @@ impl PlayState {
             slots: None,
             slots_vis: Fade::new(0.0, 180.0, 120.0),
             fly: None,
-            resume: false,
+            state: None,
             run: None,
             aspect: 4.0 / 3.0,
             src_h: 240,
@@ -312,14 +320,14 @@ fn minutes_now() -> i64 {
 
 impl App {
     /// Starts game `g`: its picture grows from `src` to full screen and waits on the core.
-    /// `resume` picks up from the Resume point.
-    pub(super) fn play_launch(&mut self, g: usize, src: RR, back: Screen, resume: bool) {
+    /// `state` is the save to start from: `resume` (the Resume point), `state1`… or none.
+    pub(super) fn play_launch(&mut self, g: usize, src: RR, back: Screen, state: Option<&str>) {
         self.run_end();
         let p = &mut self.play;
         p.game = Some(g);
         p.back = back;
         p.started = self.now;
-        p.resume = resume;
+        p.state = state.map(str::to_string);
         p.aspect = 4.0 / 3.0;
         p.src_h = 240;
         p.frame.jump(src);
@@ -450,14 +458,13 @@ impl App {
                 return;
             }
         };
-        if self.play.resume {
-            let state = self
-                .m
-                .save_file(g, "resume")
-                .and_then(|p| std::fs::read(p).ok());
+        if let Some(ext) = self.play.state.clone() {
+            let state = self.m.save_file(g, &ext).and_then(|p| std::fs::read(p).ok());
             if let Some(data) = state {
                 if !core.load_state(&data) {
-                    eprintln!("ora: {} couldn't load the Resume point", core.name);
+                    eprintln!("ora: {} couldn't load {ext}", core.name);
+                } else if let Some(n) = ext.strip_prefix("state") {
+                    self.toast(&format!("Loaded slot {n}"));
                 }
             }
         }
@@ -644,21 +651,61 @@ impl App {
     /// A tap on the Quick menu or its save slots: focuses what is under it. Some(true) if
     /// that already had the focus.
     pub(super) fn quick_tap(&mut self, x: f32, y: f32) -> Option<bool> {
-        if let Some(s) = &mut self.play.slots {
-            if s.saved.is_some() {
-                return None;
-            }
-            let i = (0..s.list.len()).find(|&i| slot_rect(i, 0.0).contains(x, y))?;
-            let was = s.focus == i;
-            s.focus = i;
-            s.confirm = None;
-            return Some(was);
+        if self.play.slots.is_some() {
+            return self.slots_tap(x, y);
         }
         let i = (0..8).find(|&i| tile(i, 0.0).contains(x, y))?;
         let was = self.play.focus == i;
         self.play.focus = i;
         self.play.col = SPANS[i].1;
         Some(was)
+    }
+
+    /// A tap on a save slot: focuses it. Some(true) if it already had the focus.
+    pub(super) fn slots_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        let s = self.play.slots.as_mut()?;
+        if s.saved.is_some() {
+            return None;
+        }
+        let i = (0..s.list.len()).find(|&i| slot_rect(i, 0.0).contains(x, y))?;
+        let was = s.focus == i;
+        s.focus = i;
+        s.confirm = None;
+        Some(was)
+    }
+
+    /// While the slots are open: the ring and lift go to the focused one. False if closed.
+    pub(super) fn slots_ring(&mut self) -> bool {
+        let Some(s) = &self.play.slots else {
+            return false;
+        };
+        let (id, target) = (31_000 + s.focus as u32, slot_rect(s.focus, 0.0).scaled(1.05));
+        self.lifts.focus(Some(id));
+        self.ring_target = Some(target);
+        true
+    }
+
+    /// Load's hints, or Save's for the focused slot.
+    pub(super) fn slots_hints(&mut self) {
+        let Some(s) = &self.play.slots else {
+            return;
+        };
+        let a = match s.list.get(s.focus) {
+            _ if s.load => "Load",
+            Some(Slot::Used(_)) => "Overwrite",
+            _ => "Save",
+        };
+        self.hints(&[("B", "Back"), ("A", a)]);
+    }
+
+    /// True while the save slots are open.
+    pub(super) fn slots_open_now(&self) -> bool {
+        self.play.slots.is_some()
+    }
+
+    /// How far the slots have faded in, 0 to 1.
+    pub(super) fn slots_shown(&self) -> f32 {
+        self.play.slots_vis.eased()
     }
 
     pub(super) fn quick_open(&mut self) {
@@ -793,6 +840,8 @@ impl App {
                     let p = &mut self.play;
                     p.mode = (p.mode + 1) % MODES.len();
                     p.frame.set(p.menu_rect());
+                    self.conf.set("screen_mode", MODE_KEYS[self.play.mode]);
+                    self.conf_dirty = Some(self.now);
                 }
                 SETTINGS => self.settings_open(From::Quick),
                 QUIT => self.quit_game(),
@@ -803,8 +852,15 @@ impl App {
         }
     }
 
-    fn slots_open(&mut self, load: bool) {
-        let g = self.play.game.unwrap_or(0);
+    /// The game the save slots are for: the running one, or Detail's.
+    fn slots_game(&self) -> usize {
+        self.play.game.unwrap_or(self.detail.game)
+    }
+
+    /// Opens the slots: Load (the Resume point, then saves newest first) or Save (all eight).
+    /// Detail opens Load before the game runs.
+    pub(super) fn slots_open(&mut self, load: bool) {
+        let g = self.slots_game();
         let saves = &self.m.games[g].saves;
         let (list, focus) = if load {
             let game = &self.m.games[g];
@@ -845,7 +901,7 @@ impl App {
         self.ring_snap = true;
     }
 
-    fn slots_close(&mut self) {
+    pub(super) fn slots_close(&mut self) {
         let p = &mut self.play;
         p.slots = None;
         p.slots_vis.set(false);
@@ -853,9 +909,9 @@ impl App {
         self.ring_snap = true;
     }
 
-    fn slots_press(&mut self, p: Press) {
+    pub(super) fn slots_press(&mut self, p: Press) {
         let now = self.now;
-        let g = self.play.game.unwrap_or(0);
+        let g = self.slots_game();
         let Some(s) = &mut self.play.slots else {
             return;
         };
@@ -899,6 +955,13 @@ impl App {
                             (format!("state{}", i + 1), format!("Loaded slot {}", i + 1))
                         }
                     };
+                    // From Detail: start the game from that save.
+                    if self.play.game.is_none() {
+                        self.play.slots = None;
+                        let src = RR::new(480.0, 0.0, 1440.0, 1080.0, 0.0);
+                        self.play_launch(g, src, Screen::Detail, Some(&ext));
+                        return;
+                    }
                     if !self.state_read(g, &ext) {
                         self.toast("Couldn't load that save");
                         return;
@@ -1059,18 +1122,12 @@ impl App {
             self.ring_target = None;
             return;
         }
-        let (id, target) = match &self.play.slots {
-            Some(s) => (
-                31_000 + s.focus as u32,
-                slot_rect(s.focus, 0.0).scaled(1.05),
-            ),
-            None => {
-                let f = self.play.focus;
-                (30_000 + f as u32, tile(f, 0.0).scaled(1.03))
-            }
-        };
-        self.lifts.focus(Some(id));
-        self.ring_target = Some(target);
+        if self.slots_ring() {
+            return;
+        }
+        let f = self.play.focus;
+        self.lifts.focus(Some(30_000 + f as u32));
+        self.ring_target = Some(tile(f, 0.0).scaled(1.03));
     }
 
     pub(super) fn play_step(&mut self, dt: f32) -> bool {
@@ -1180,19 +1237,13 @@ impl App {
         }
         if self.screen == Screen::Quick {
             let on_slider = matches!(self.play.focus, VOLUME | BRIGHTNESS);
-            let hints: Vec<(&str, &str)> = match &self.play.slots {
-                Some(s) => {
-                    let a = match s.list.get(s.focus) {
-                        _ if s.load => "Load",
-                        Some(Slot::Used(_)) => "Overwrite",
-                        _ => "Save",
-                    };
-                    vec![("B", "Back"), ("A", a)]
-                }
-                None if on_slider => vec![(LR, "Adjust"), ("B", "Resume")],
-                None => vec![("B", "Resume"), ("A", "Select")],
-            };
-            self.hints(&hints);
+            if self.play.slots.is_some() {
+                self.slots_hints();
+            } else if on_slider {
+                self.hints(&[(LR, "Adjust"), ("B", "Resume")]);
+            } else {
+                self.hints(&[("B", "Resume"), ("A", "Select")]);
+            }
         }
     }
 
@@ -1313,9 +1364,9 @@ impl App {
         }
     }
 
-    fn slots_draw(&mut self, rise: f32) {
+    pub(super) fn slots_draw(&mut self, rise: f32) {
         let now = self.now;
-        let g = self.play.game.unwrap_or(0);
+        let g = self.slots_game();
         let Some(s) = &self.play.slots else {
             return;
         };

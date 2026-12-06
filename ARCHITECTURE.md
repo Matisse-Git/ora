@@ -393,7 +393,9 @@ Everything else is backgrounded.
 
 ## 9. Noticed in passing (input to Phase 1, nothing changed)
 
-These are recorded for `UI_AUDIT.md` / `DEAD_CODE.md`; none is acted on.
+These are recorded for `UI_AUDIT.md` / `DEAD_CODE.md`; none is acted on here. Fixed later on
+`refactor/minimal`: the Quick-menu sliders and tab focus (U1), Load state, the two battery
+savers and the screen mode (U3); see `REFACTOR_REPORT.md`.
 
 - **Quick menu › Brightness** changes the stored value but never calls `brightness_apply`,
   so the screen doesn't change until the next wake or undim; Quick-menu Volume and

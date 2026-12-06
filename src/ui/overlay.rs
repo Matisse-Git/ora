@@ -135,17 +135,10 @@ impl App {
         self.sheet_open(SheetFor::Library, &name, cards);
     }
 
-    /// Detail More: load state, the emulator, delete.
+    /// Detail More: the emulator, delete. (Saves are Detail's own button.)
     pub(super) fn game_sheet(&mut self, g: usize) {
-        let n = self.m.saves_newest(g).len();
-        let saves = match n {
-            0 => "No saves".to_string(),
-            1 => "1 save".to_string(),
-            n => format!("{} saves", n),
-        };
         let core = super::play::core_title(self.m.consoles[self.m.games[g].console].id);
         let cards = vec![
-            Card::link(Id::LoadState, "Load state", &saves),
             Card::info(Id::Core, "Emulator", core),
             Card::link(Id::DeleteGame, "Delete game", "").danger(),
         ];
@@ -451,15 +444,6 @@ impl App {
             Id::DeleteGame => {
                 if let SheetFor::Game(g) = what {
                     self.alert_ask(AlertFor::Delete(g), self.m.games[g].title.clone());
-                }
-            }
-            Id::LoadState => {
-                if let SheetFor::Game(g) = what {
-                    if self.m.saves_newest(g).is_empty() {
-                        self.toast("No saves yet");
-                    } else {
-                        self.toast("Start the game, then press Home");
-                    }
                 }
             }
             _ => {}

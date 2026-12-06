@@ -33,6 +33,8 @@ pub enum Id {
     Dim,
     Sleep,
     BatteryPct,
+    /// Solid surfaces, no blur (`App::saver`).
+    ReduceTransparency,
     Volume,
     WifiOn,
     /// A network in the Wi-Fi tab, by its place in the list.
@@ -78,7 +80,6 @@ pub enum Id {
     Update,
     Sort,
     FavOnly,
-    LoadState,
     Core,
     DeleteGame,
     PowerSleep,

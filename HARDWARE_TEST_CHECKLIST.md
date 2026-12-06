@@ -65,3 +65,13 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] System › Date and time › Time zone changes the clock and, after a reboot, the Wi-Fi
       country still matches (5 GHz networks still listed)
 - [ ] System › About shows the build, commit and kernel
+
+## U3 — Remembered choices and Detail › Saves
+
+- [ ] Quick menu › Screen set to Pixel perfect: the next game, and the first game after a
+      reboot, start in Pixel perfect
+- [ ] Display & Sound › Reduce transparency on: Home, Library and the Quick menu have no blur;
+      still on after a reboot
+- [ ] Detail › Saves on a game with a slot save: the tiles show the save screenshots; A starts
+      the game at that save (check with a real game, e.g. a SNES save mid-level)
+- [ ] Detail › Saves › B returns to the Saves button; games without saves show no Saves button

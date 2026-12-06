@@ -106,7 +106,7 @@ pub struct App {
     pub t: Text,
     pub a: Assets,
     pub m: Model,
-    /// Battery saver: solid surfaces on true black, no blur.
+    /// Reduce transparency: solid surfaces on true black, no blur. Saved with the settings.
     pub saver: bool,
     pub screen: Screen,
     /// Set by Power → Turn off or Restart; the main loop exits and does it.
@@ -261,7 +261,7 @@ impl App {
             lib: LibState::new(),
             detail: DetailState::new(),
             settings,
-            play: PlayState::new(),
+            play: PlayState::new(play::screen_mode(conf.get("screen_mode"))),
             files: files::FilesState::new(),
             usb: crate::usb::Usb::start(),
             m,
@@ -337,6 +337,7 @@ impl App {
         if let Some(cc) = settings::country(app.settings.time_zone()) {
             app.wifi.send(crate::wifi::Cmd::Country(cc.to_string()));
         }
+        app.saver = app.settings.reduce_transparency();
         app.home_enter(true);
         app.splash_start();
         app
@@ -485,7 +486,7 @@ impl App {
         }
     }
 
-    /// Debug keys: F3 battery saver, F4 a 5% battery.
+    /// Debug keys: F3 reduce transparency, F4 a 5% battery.
     pub fn debug(&mut self, key: &str) {
         match key {
             "F3" => self.toggle_saver(),
@@ -1129,12 +1130,15 @@ impl App {
         self.g.ring(r, white(1.0));
     }
 
+    /// F3 on a PC: flips Display & Sound › Reduce transparency.
     pub fn toggle_saver(&mut self) {
-        self.saver = !self.saver;
-        self.toast(if self.saver {
-            "Battery saver on"
+        let on = !self.saver;
+        self.settings.set_from_sheet(Id::ReduceTransparency, 0, on);
+        self.settings_changed(Id::ReduceTransparency);
+        self.toast(if on {
+            "Reduce transparency on"
         } else {
-            "Battery saver off"
+            "Reduce transparency off"
         });
     }
 

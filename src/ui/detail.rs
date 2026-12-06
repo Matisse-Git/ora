@@ -16,12 +16,14 @@ enum Action {
     Resume,
     StartOver,
     Play,
+    /// Opens the Load slots; only when the game has saves.
+    Saves,
     Favorite,
     More,
 }
 
 pub struct DetailState {
-    game: usize,
+    pub(super) game: usize,
     from: From,
     focus: usize,
 }
@@ -38,16 +40,17 @@ impl DetailState {
 
 impl App {
     fn actions(&self) -> Vec<Action> {
-        if self.m.games[self.detail.game].resume {
-            vec![
-                Action::Resume,
-                Action::StartOver,
-                Action::Favorite,
-                Action::More,
-            ]
+        let g = self.detail.game;
+        let mut v = if self.m.games[g].resume {
+            vec![Action::Resume, Action::StartOver]
         } else {
-            vec![Action::Play, Action::Favorite, Action::More]
+            vec![Action::Play]
+        };
+        if !self.m.saves_newest(g).is_empty() {
+            v.push(Action::Saves);
         }
+        v.extend([Action::Favorite, Action::More]);
+        v
     }
 
     pub(super) fn detail_open(&mut self, game: usize, from: From) {
@@ -61,6 +64,10 @@ impl App {
     }
 
     pub(super) fn detail_press(&mut self, p: Press) {
+        if self.slots_open_now() {
+            self.slots_press(p);
+            return;
+        }
         let acts = self.actions();
         let f = self.detail.focus;
         match p.b {
@@ -75,8 +82,10 @@ impl App {
                 a @ (Action::Resume | Action::StartOver | Action::Play) => {
                     let g = self.detail.game;
                     let src = RR::new(480.0, 0.0, 1440.0, 1080.0, 0.0);
-                    self.play_launch(g, src, Screen::Detail, a == Action::Resume);
+                    let state = (a == Action::Resume).then_some("resume");
+                    self.play_launch(g, src, Screen::Detail, state);
                 }
+                Action::Saves => self.slots_open(true),
                 Action::Favorite => {
                     let g = self.detail.game;
                     self.m.games[g].fav = !self.m.games[g].fav;
@@ -121,6 +130,7 @@ impl App {
                 Action::Resume => 40.0 + 24.0 + 14.0 + self.t.measure("Resume", text::LABEL) + 40.0,
                 Action::Play => 40.0 + 24.0 + 14.0 + self.t.measure("Play", text::LABEL) + 40.0,
                 Action::StartOver => 40.0 + self.t.measure("Start over", text::LABEL) + 40.0,
+                Action::Saves => 40.0 + self.t.measure("Saves", text::LABEL) + 40.0,
                 _ => BTN_H,
             };
             out.push((a, RR::new(x, y, w, BTN_H, BTN_H / 2.0)));
@@ -133,6 +143,9 @@ impl App {
 
     /// A tap: focuses the button under it. Some(true) if that already had the focus.
     pub(super) fn detail_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        if self.slots_open_now() {
+            return self.slots_tap(x, y);
+        }
         let (_, btns, _, _) = self.detail_layout();
         let i = btns.iter().position(|b| b.1.contains(x, y))?;
         let was = self.detail.focus == i;
@@ -141,12 +154,15 @@ impl App {
     }
 
     pub(super) fn detail_update(&mut self) {
+        self.bd_want = Some(self.m.games[self.detail.game].art);
+        if self.slots_ring() {
+            return;
+        }
         let (_, btns, _, _) = self.detail_layout();
         let f = self.detail.focus.min(btns.len() - 1);
         self.lifts.focus(Some(500 + f as u32));
         let rise = 24.0 * (1.0 - self.vis_detail.eased());
         self.ring_target = Some(btns[f].1.moved(0.0, rise).scaled(1.0 + LIFT));
-        self.bd_want = Some(self.m.games[self.detail.game].art);
     }
 
     pub(super) fn detail_step(&mut self, _dt: f32) -> bool {
@@ -171,6 +187,9 @@ impl App {
             );
         }
 
+        // The Load slots replace the panel: it fades out as they fade in.
+        let sv = self.slots_shown();
+        self.g.alpha = base * (1.0 - sv);
         let (panel, btns, tlines, blines) = self.detail_layout();
         let rise = 24.0 * (1.0 - self.vis_detail.eased());
         let panel = panel.moved(0.0, rise);
@@ -229,10 +248,11 @@ impl App {
                         black(1.0),
                     );
                 }
-                Action::StartOver => {
+                Action::StartOver | Action::Saves => {
+                    let label = if *a == Action::Saves { "Saves" } else { "Start over" };
                     self.t.draw_center(
                         &mut self.g,
-                        "Start over",
+                        label,
                         text::LABEL,
                         r.cx(),
                         cy - 20.0,
@@ -250,13 +270,25 @@ impl App {
                 Action::More => self.icon(Icon::More, r.cx() - 17.0, cy - 17.0, 34.0, white(1.0)),
             }
         }
+        if sv > 0.0 {
+            self.g.alpha = base;
+            self.g.fill_rr(RR::new(0.0, 0.0, 1920.0, 1080.0, 0.0), black(0.5 * sv));
+            self.g.alpha = base * sv;
+            self.slots_draw(24.0 * (1.0 - sv));
+        }
+        self.g.alpha = base;
         self.draw_ring();
         self.g.alpha = base;
+        if self.slots_open_now() {
+            self.slots_hints();
+            return;
+        }
 
         let label = match btns[focus].0 {
             Action::Resume => "Resume",
             Action::StartOver => "Start over",
             Action::Play => "Play",
+            Action::Saves => "Saves",
             Action::Favorite => {
                 if fav {
                     "Unfavorite"

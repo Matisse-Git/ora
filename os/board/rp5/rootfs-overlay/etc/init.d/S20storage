@@ -1,8 +1,11 @@
 #!/bin/sh
-# Mounts the boot partition at /boot (for logs and updates) and the ORA partition at
-# /ora (games, saves, BIOS files). On first boot ORA doesn't exist yet: it is made
-# here, as partition 4 after the two systems, to fill the rest of the card, as exFAT
-# so a PC can read it.
+# Mounts the boot partition at /boot (for updates) and the ORA partition at /ora (games,
+# saves, BIOS files, settings, logs). On first boot ORA doesn't exist yet: it is made
+# here, as partition 4 after the two systems, to fill the rest of the card, as exFAT so
+# a PC can read it.
+#
+# /boot and /ora are made in the image (post-build.sh): the root is read-only. What goes
+# wrong here is written to the kernel log (dmesg), as nothing else may be there to see it.
 
 case "$1" in
 start) ;;
@@ -10,40 +13,50 @@ stop) sync; umount /boot/logs 2>/dev/null; umount /ora /boot 2>/dev/null; exit 0
 *) exit 0 ;;
 esac
 
-BOOT=$(findfs LABEL=ORA-BOOT 2>/dev/null) || { echo "storage: no ORA-BOOT partition"; exit 0; }
+say() {
+	echo "storage: $*"
+	echo "storage: $*" > /dev/kmsg 2>/dev/null
+}
+
+BOOT=$(findfs LABEL=ORA-BOOT 2>/dev/null) || { say "no ORA-BOOT partition"; exit 0; }
 case "$BOOT" in
 *[0-9]p[0-9]*) DISK=${BOOT%p*}; P4=${DISK}p4 ;;  # /dev/mmcblk0p1
 *) DISK=${BOOT%%[0-9]*}; P4=${DISK}4 ;;          # /dev/sda1
 esac
 
-mkdir -p /boot /ora
-mount -t vfat -o rw,noatime,flush,fmask=0022,dmask=0022 "$BOOT" /boot
-mkdir -p /boot/logs
+mount -t vfat -o rw,noatime,flush,fmask=0022,dmask=0022 "$BOOT" /boot ||
+	say "can't mount $BOOT at /boot"
+
+# What first boot does is kept in /tmp until ORA is there to hold it.
+FIRST=/tmp/first-boot.txt
 
 # Partition 4 is made once; it is formatted only while it holds no file system, so
 # games are never wiped.
 if [ ! -b "$P4" ]; then
-	echo "storage: making the ORA partition on $DISK"
+	say "making the ORA partition on $DISK"
 	{
 		# Move the backup GPT to the real end of the card, then add partition 4.
 		sgdisk -e "$DISK"
 		sgdisk -n 4:0:0 -t 4:0700 -c 4:ORA "$DISK"
 		partx -a -n 4 "$DISK" || partx -u "$DISK"
 		for i in 1 2 3 4 5 6 7 8 9 10; do [ -b "$P4" ] && break; sleep 1; done
-	} > /boot/logs/first-boot.txt 2>&1
+	} >> "$FIRST" 2>&1
+	[ -b "$P4" ] || say "couldn't make $P4 (see first-boot.txt)"
 fi
 if [ -b "$P4" ] && ! blkid "$P4" 2>/dev/null | grep -q 'TYPE='; then
-	mkfs.exfat -L ORA "$P4" >> /boot/logs/first-boot.txt 2>&1
+	say "formatting $P4 as ORA"
+	mkfs.exfat -L ORA "$P4" >> "$FIRST" 2>&1 || say "couldn't format $P4"
 fi
 
-[ -b "$P4" ] &&
-	mount -t exfat -o rw,noatime,iocharset=utf8,umask=0 "$P4" /ora &&
-	for c in nes snes gb gba genesis ps1 n64; do mkdir -p /ora/games/$c; done &&
-	mkdir -p /ora/saves /ora/bios /ora/logs &&
-	{
-		# Logs go to ORA, which a PC shows (Windows hides ORA-BOOT, an EFI system
-		# partition): /boot/logs is ORA's logs folder from here on.
-		cp /boot/logs/first-boot.txt /ora/logs/ 2>/dev/null
-		mount -o bind /ora/logs /boot/logs
-	}
+if [ -b "$P4" ] && mount -t exfat -o rw,noatime,iocharset=utf8,umask=0 "$P4" /ora; then
+	for c in nes snes gb gba genesis ps1 n64; do mkdir -p /ora/games/$c; done
+	mkdir -p /ora/saves /ora/bios /ora/system /ora/logs
+	[ -f "$FIRST" ] && cp "$FIRST" /ora/logs/first-boot.txt
+	# Logs go to ORA, which a PC shows (Windows hides ORA-BOOT, an EFI system
+	# partition): /boot/logs is ORA's logs folder from here on.
+	mkdir -p /boot/logs 2>/dev/null
+	mount -o bind /ora/logs /boot/logs || say "can't put the logs on ORA"
+else
+	say "can't mount $P4 at /ora"
+fi
 exit 0

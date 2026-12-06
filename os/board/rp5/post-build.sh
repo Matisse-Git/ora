@@ -34,5 +34,9 @@ build=${ORA_BUILD:-$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 0)
 commit=${ORA_COMMIT:-$(git -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo "")}
 printf 'build=%s\ncommit=%s\n' "$build" "$commit" > "$TARGET_DIR/etc/ora-release"
 
+# Where S20storage mounts the boot and ORA partitions: the root is a read-only squashfs,
+# so nothing can make them at boot.
+mkdir -p "$TARGET_DIR/boot" "$TARGET_DIR/ora"
+
 # Nothing logs in, and nothing should start a console on the screen.
 rm -f "$TARGET_DIR/etc/init.d/S50getty"

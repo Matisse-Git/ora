@@ -81,14 +81,42 @@ impl Bt {
 }
 
 /// One `bluetoothctl` command; its output, or None if it couldn't run.
+/// bluetoothctl waits for bluetoothd for ever, so every command gets a deadline: longer
+/// for pairing and connecting, which wait on the other device.
 #[cfg(target_os = "linux")]
 fn ctl(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("bluetoothctl")
+    use std::io::Read;
+    let slow = args.iter().any(|a| matches!(*a, "pair" | "connect"));
+    let limit = Duration::from_secs(if slow { 45 } else { 6 });
+    let mut child = std::process::Command::new("bluetoothctl")
         .args(args)
         .stdin(std::process::Stdio::null())
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .ok()?;
-    Some(strip(&String::from_utf8_lossy(&out.stdout)))
+    // Read on the side, so a full pipe never stalls it.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = stdout.read_to_end(&mut b);
+        b
+    });
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                eprintln!("ora: bluetooth: bluetoothctl {} took too long", args.join(" "));
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = reader.join().ok()?;
+    Some(strip(&String::from_utf8_lossy(&out)))
 }
 
 /// Takes out terminal colors and the prompt bluetoothctl prints.
@@ -110,13 +138,16 @@ fn strip(s: &str) -> String {
     out
 }
 
-/// "Device AA:BB:CC:DD:EE:FF Name" lines: (address, name).
+/// "Device AA:BB:CC:DD:EE:FF Name" lines: (address, name). Event lines ("[NEW] Device …")
+/// aren't part of the answer; a prompt before a line ("[bluetooth]# ") is.
 fn device_lines(s: &str) -> Vec<(String, String)> {
     s.lines()
         .filter_map(|l| {
-            let l = l.trim();
-            let i = l.find("Device ")?;
-            let rest = &l[i + 7..];
+            let mut l = l.trim();
+            if l.starts_with('[') {
+                l = l.split_once("]# ")?.1;
+            }
+            let rest = l.strip_prefix("Device ")?;
             let (mac, name) = rest.split_once(' ').unwrap_or((rest, ""));
             (mac.len() == 17 && mac.chars().filter(|&c| c == ':').count() == 5)
                 .then(|| (mac.to_string(), name.trim().to_string()))
@@ -373,8 +404,9 @@ mod tests {
 
     #[test]
     fn reads_bluetoothctl() {
-        let out = "\x1b[0;94m[bluetooth]\x1b[0m# Device 98:B6:E9:12:34:56 Pro Controller\nDevice 11:22:33:44:55:66 11-22-33-44-55-66\n";
+        let out = "\x1b[0;94m[bluetooth]\x1b[0m# Device 98:B6:E9:12:34:56 Pro Controller\nDevice 11:22:33:44:55:66 11-22-33-44-55-66\n[NEW] Device 22:22:33:44:55:66 Speaker\n";
         let d = device_lines(&strip(out));
+        assert_eq!(d.len(), 2);
         assert_eq!(d[0], ("98:B6:E9:12:34:56".to_string(), "Pro Controller".to_string()));
         assert!(!named(&d[1].0, &d[1].1));
         assert_eq!(kind_of("\tIcon: audio-headset\n"), DevKind::Audio);

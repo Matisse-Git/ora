@@ -77,3 +77,18 @@ the box art and clip lookups (no console has that id; Game Boy Color files are p
 Checked: unit test `console_table_is_whole`; release build; 17 scripted screenshots identical
 to the baseline except the clock; a PS1 game launched with the test core named as
 PCSX ReARMed; an N64 game shows "There's no emulator for Nintendo 64 yet" as before.
+
+### Batch 3 — Settings lists
+
+- **R-01:** the 46 time zones and their 45 Wi-Fi countries were two parallel tables; now one
+  `ZONES` table of (city, zone, country). A unit test checks every zone but UTC has a country.
+- **R-02:** the Wi-Fi and Bluetooth tabs share `replace_tab` (rebuild the list, keep the focus
+  on the same network or device by label) and `Card::waiting` (the spinner row). Removed the
+  focus clamps after each rebuild: `replace_tab` is the only writer of those two tabs and
+  always leaves the focus in range.
+
+Checked: release build, 17 tests; 17 scripted screenshots identical to the baseline except the
+clock and the live date row; with the stand-in backends, connecting "8BitDo Ultimate" (third
+in the list) and joining "Harbor Guest" (third) both move the item to the top and the focus
+moves with it; Time zone changed to Lisbon, `ora.conf` has `time_zone = Europe/Lisbon`, and a
+restart shows Lisbon.

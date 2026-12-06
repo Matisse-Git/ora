@@ -231,6 +231,18 @@ impl Card {
         )
     }
 
+    /// An info card with the busy spinner, for "Starting Wi-Fi" and the like.
+    pub fn waiting(label: &str) -> Card {
+        Card::new(
+            Id::Info,
+            label,
+            Kind::Info {
+                value: String::new(),
+                busy: true,
+            },
+        )
+    }
+
     pub fn info(id: Id, label: &str, value: &str) -> Card {
         Card::new(
             id,

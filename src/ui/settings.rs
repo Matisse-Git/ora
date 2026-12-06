@@ -46,109 +46,64 @@ const DIM_SECS: [Option<u64>; 4] = [Some(60), Some(120), Some(300), None];
 const SLEEP_OPTS: [&str; 4] = ["2 min", "5 min", "10 min", "Never"];
 const SLEEP_SECS: [Option<u64>; 4] = [Some(120), Some(300), Some(600), None];
 
-/// Time zones, west to east: the city shown, and the zone's name.
-pub const ZONES: [(&str, &str); 46] = [
-    ("Honolulu", "Pacific/Honolulu"),
-    ("Anchorage", "America/Anchorage"),
-    ("Los Angeles", "America/Los_Angeles"),
-    ("Denver", "America/Denver"),
-    ("Phoenix", "America/Phoenix"),
-    ("Chicago", "America/Chicago"),
-    ("Mexico City", "America/Mexico_City"),
-    ("New York", "America/New_York"),
-    ("Halifax", "America/Halifax"),
-    ("São Paulo", "America/Sao_Paulo"),
-    ("Buenos Aires", "America/Argentina/Buenos_Aires"),
-    ("UTC", "Etc/UTC"),
-    ("London", "Europe/London"),
-    ("Dublin", "Europe/Dublin"),
-    ("Lisbon", "Europe/Lisbon"),
-    ("Lagos", "Africa/Lagos"),
-    ("Amsterdam", "Europe/Amsterdam"),
-    ("Brussels", "Europe/Brussels"),
-    ("Paris", "Europe/Paris"),
-    ("Berlin", "Europe/Berlin"),
-    ("Madrid", "Europe/Madrid"),
-    ("Rome", "Europe/Rome"),
-    ("Stockholm", "Europe/Stockholm"),
-    ("Warsaw", "Europe/Warsaw"),
-    ("Athens", "Europe/Athens"),
-    ("Helsinki", "Europe/Helsinki"),
-    ("Cairo", "Africa/Cairo"),
-    ("Johannesburg", "Africa/Johannesburg"),
-    ("Istanbul", "Europe/Istanbul"),
-    ("Moscow", "Europe/Moscow"),
-    ("Dubai", "Asia/Dubai"),
-    ("Karachi", "Asia/Karachi"),
-    ("Delhi", "Asia/Kolkata"),
-    ("Bangkok", "Asia/Bangkok"),
-    ("Jakarta", "Asia/Jakarta"),
-    ("Singapore", "Asia/Singapore"),
-    ("Hong Kong", "Asia/Hong_Kong"),
-    ("Shanghai", "Asia/Shanghai"),
-    ("Taipei", "Asia/Taipei"),
-    ("Perth", "Australia/Perth"),
-    ("Seoul", "Asia/Seoul"),
-    ("Tokyo", "Asia/Tokyo"),
-    ("Adelaide", "Australia/Adelaide"),
-    ("Brisbane", "Australia/Brisbane"),
-    ("Sydney", "Australia/Sydney"),
-    ("Auckland", "Pacific/Auckland"),
-];
-
-/// The country of each time zone's city (ISO 3166), which sets the Wi-Fi channels the
-/// radio may use. UTC has none: the radio keeps to what is allowed everywhere.
-const COUNTRIES: [(&str, &str); 45] = [
-    ("Pacific/Honolulu", "US"),
-    ("America/Anchorage", "US"),
-    ("America/Los_Angeles", "US"),
-    ("America/Denver", "US"),
-    ("America/Phoenix", "US"),
-    ("America/Chicago", "US"),
-    ("America/Mexico_City", "MX"),
-    ("America/New_York", "US"),
-    ("America/Halifax", "CA"),
-    ("America/Sao_Paulo", "BR"),
-    ("America/Argentina/Buenos_Aires", "AR"),
-    ("Europe/London", "GB"),
-    ("Europe/Dublin", "IE"),
-    ("Europe/Lisbon", "PT"),
-    ("Africa/Lagos", "NG"),
-    ("Europe/Amsterdam", "NL"),
-    ("Europe/Brussels", "BE"),
-    ("Europe/Paris", "FR"),
-    ("Europe/Berlin", "DE"),
-    ("Europe/Madrid", "ES"),
-    ("Europe/Rome", "IT"),
-    ("Europe/Stockholm", "SE"),
-    ("Europe/Warsaw", "PL"),
-    ("Europe/Athens", "GR"),
-    ("Europe/Helsinki", "FI"),
-    ("Africa/Cairo", "EG"),
-    ("Africa/Johannesburg", "ZA"),
-    ("Europe/Istanbul", "TR"),
-    ("Europe/Moscow", "RU"),
-    ("Asia/Dubai", "AE"),
-    ("Asia/Karachi", "PK"),
-    ("Asia/Kolkata", "IN"),
-    ("Asia/Bangkok", "TH"),
-    ("Asia/Jakarta", "ID"),
-    ("Asia/Singapore", "SG"),
-    ("Asia/Hong_Kong", "HK"),
-    ("Asia/Shanghai", "CN"),
-    ("Asia/Taipei", "TW"),
-    ("Australia/Perth", "AU"),
-    ("Asia/Seoul", "KR"),
-    ("Asia/Tokyo", "JP"),
-    ("Australia/Adelaide", "AU"),
-    ("Australia/Brisbane", "AU"),
-    ("Australia/Sydney", "AU"),
-    ("Pacific/Auckland", "NZ"),
+/// Time zones, west to east: the city shown, the zone's name, and the city's country
+/// (ISO 3166), which sets the Wi-Fi channels the radio may use. UTC has no country: the radio
+/// keeps to what is allowed everywhere.
+pub const ZONES: [(&str, &str, &str); 46] = [
+    ("Honolulu", "Pacific/Honolulu", "US"),
+    ("Anchorage", "America/Anchorage", "US"),
+    ("Los Angeles", "America/Los_Angeles", "US"),
+    ("Denver", "America/Denver", "US"),
+    ("Phoenix", "America/Phoenix", "US"),
+    ("Chicago", "America/Chicago", "US"),
+    ("Mexico City", "America/Mexico_City", "MX"),
+    ("New York", "America/New_York", "US"),
+    ("Halifax", "America/Halifax", "CA"),
+    ("São Paulo", "America/Sao_Paulo", "BR"),
+    ("Buenos Aires", "America/Argentina/Buenos_Aires", "AR"),
+    ("UTC", "Etc/UTC", ""),
+    ("London", "Europe/London", "GB"),
+    ("Dublin", "Europe/Dublin", "IE"),
+    ("Lisbon", "Europe/Lisbon", "PT"),
+    ("Lagos", "Africa/Lagos", "NG"),
+    ("Amsterdam", "Europe/Amsterdam", "NL"),
+    ("Brussels", "Europe/Brussels", "BE"),
+    ("Paris", "Europe/Paris", "FR"),
+    ("Berlin", "Europe/Berlin", "DE"),
+    ("Madrid", "Europe/Madrid", "ES"),
+    ("Rome", "Europe/Rome", "IT"),
+    ("Stockholm", "Europe/Stockholm", "SE"),
+    ("Warsaw", "Europe/Warsaw", "PL"),
+    ("Athens", "Europe/Athens", "GR"),
+    ("Helsinki", "Europe/Helsinki", "FI"),
+    ("Cairo", "Africa/Cairo", "EG"),
+    ("Johannesburg", "Africa/Johannesburg", "ZA"),
+    ("Istanbul", "Europe/Istanbul", "TR"),
+    ("Moscow", "Europe/Moscow", "RU"),
+    ("Dubai", "Asia/Dubai", "AE"),
+    ("Karachi", "Asia/Karachi", "PK"),
+    ("Delhi", "Asia/Kolkata", "IN"),
+    ("Bangkok", "Asia/Bangkok", "TH"),
+    ("Jakarta", "Asia/Jakarta", "ID"),
+    ("Singapore", "Asia/Singapore", "SG"),
+    ("Hong Kong", "Asia/Hong_Kong", "HK"),
+    ("Shanghai", "Asia/Shanghai", "CN"),
+    ("Taipei", "Asia/Taipei", "TW"),
+    ("Perth", "Australia/Perth", "AU"),
+    ("Seoul", "Asia/Seoul", "KR"),
+    ("Tokyo", "Asia/Tokyo", "JP"),
+    ("Adelaide", "Australia/Adelaide", "AU"),
+    ("Brisbane", "Australia/Brisbane", "AU"),
+    ("Sydney", "Australia/Sydney", "AU"),
+    ("Auckland", "Pacific/Auckland", "NZ"),
 ];
 
 /// The Wi-Fi country for time zone `tz`, if it has one.
 pub fn country(tz: &str) -> Option<&'static str> {
-    COUNTRIES.iter().find(|c| c.0 == tz).map(|c| c.1)
+    ZONES
+        .iter()
+        .find(|z| z.1 == tz && !z.2.is_empty())
+        .map(|z| z.2)
 }
 
 pub struct SettingsState {
@@ -371,26 +326,15 @@ impl SettingsState {
             return;
         }
         self.wifi_shown = shown;
-        let focused = self.tabs[WIFI_TAB]
-            .1
-            .get(self.focus[WIFI_TAB])
-            .map(|c| c.label.clone());
         let mut v = vec![Card::switch(Id::WifiOn, "Wi-Fi", on)];
         self.nets.clear();
         if on {
             if st.missing {
                 v.push(Card::info(Id::Info, "Wi-Fi not found", ""));
             } else if !st.available {
-                v.push(Card::info(Id::Info, "Starting Wi-Fi", ""));
-                if let Some(Kind::Info { busy, .. }) = v.last_mut().map(|c| &mut c.kind) {
-                    *busy = true;
-                }
+                v.push(Card::waiting("Starting Wi-Fi"));
             } else if list.is_empty() {
-                let mut c = Card::info(Id::Info, "Looking for networks", "");
-                if let Kind::Info { busy, .. } = &mut c.kind {
-                    *busy = true;
-                }
-                v.push(c);
+                v.push(Card::waiting("Looking for networks"));
             }
             for (i, n) in list.iter().enumerate() {
                 self.nets.push(n.ssid.clone());
@@ -410,11 +354,7 @@ impl SettingsState {
                 v.push(Card::link(Id::JoinOther, "Join other network", ""));
             }
         }
-        let f = focused
-            .and_then(|l| v.iter().position(|c| c.label == l))
-            .unwrap_or(self.focus[WIFI_TAB].min(v.len() - 1));
-        self.tabs[WIFI_TAB].1 = v;
-        self.focus[WIFI_TAB] = f;
+        self.replace_tab(WIFI_TAB, v);
     }
 
     /// The Bluetooth tab: the switch, then connected, paired and nearby devices. Rebuilt
@@ -435,10 +375,6 @@ impl SettingsState {
             return;
         }
         self.bt_shown = shown;
-        let focused = self.tabs[BT_TAB]
-            .1
-            .get(self.focus[BT_TAB])
-            .map(|c| c.label.clone());
         let mut v = vec![Card::switch(Id::BtOn, "Bluetooth", on)];
         self.devs.clear();
         if on {
@@ -450,11 +386,7 @@ impl SettingsState {
                 None
             };
             if let Some(w) = wait {
-                let mut c = Card::info(Id::Info, w, "");
-                if let Kind::Info { busy, .. } = &mut c.kind {
-                    *busy = true;
-                }
-                v.push(c);
+                v.push(Card::waiting(w));
             }
             for (i, d) in list.iter().enumerate() {
                 self.devs.push(d.mac.clone());
@@ -477,11 +409,20 @@ impl SettingsState {
                 ));
             }
         }
-        let f = focused
-            .and_then(|l| v.iter().position(|c| c.label == l))
-            .unwrap_or(self.focus[BT_TAB].min(v.len() - 1));
-        self.tabs[BT_TAB].1 = v;
-        self.focus[BT_TAB] = f;
+        self.replace_tab(BT_TAB, v);
+    }
+
+    /// Puts `cards` in tab `tab`, keeping the focus on the card with the same label (the same
+    /// network or device) if it is still there, else at the same place. `cards` is never
+    /// empty: both lists start with their switch.
+    fn replace_tab(&mut self, tab: usize, cards: Vec<Card>) {
+        let old = &self.tabs[tab].1;
+        let label = old.get(self.focus[tab]).map(|c| c.label.as_str());
+        let f = label
+            .and_then(|l| cards.iter().position(|c| c.label == l))
+            .unwrap_or(self.focus[tab].min(cards.len() - 1));
+        self.tabs[tab].1 = cards;
+        self.focus[tab] = f;
     }
 
     pub fn find(&self, id: Id) -> Option<&Card> {
@@ -833,9 +774,6 @@ impl App {
             self.settings.bt_watch = watch;
             self.bt.send(bt::Cmd::Watch(watch));
         }
-        let n = self.settings.tabs[BT_TAB].1.len();
-        let f = &mut self.settings.focus[BT_TAB];
-        *f = (*f).min(n.saturating_sub(1));
     }
 
     /// Keeps the Wi-Fi tab in step with the Wi-Fi thread, and looks for networks every 5 s
@@ -852,9 +790,6 @@ impl App {
             self.settings.last_scan = Some(self.now);
             self.wifi.send(Cmd::Scan);
         }
-        let n = self.settings.tabs[WIFI_TAB].1.len();
-        let f = &mut self.settings.focus[WIFI_TAB];
-        *f = (*f).min(n.saturating_sub(1));
     }
 
     /// Sort and Favorites only, kept with the settings.
@@ -1074,5 +1009,22 @@ impl App {
             .fill_rr(RR::new(x, cy - 20.0, w, 40.0, 20.0), white(0.14));
         self.t
             .draw_center(&mut self.g, label, CHIP, x + w / 2.0, cy - 20.0, white(0.8));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_zone_but_utc_has_a_country() {
+        for z in ZONES {
+            assert_eq!(z.2.is_empty(), z.0 == "UTC", "{}", z.0);
+        }
+        assert_eq!(country("Europe/Paris"), Some("FR"));
+        assert_eq!(country("Etc/UTC"), None);
+        assert_eq!(country("Mars/Olympus"), None);
+        assert_eq!(ZONES[zone_index(Some("Asia/Tokyo"))].0, "Tokyo");
+        assert_eq!(ZONES[zone_index(Some("Nowhere"))].0, "UTC");
     }
 }

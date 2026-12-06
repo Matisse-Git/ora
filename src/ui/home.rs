@@ -1,6 +1,6 @@
 //! Home: hero art and title, the Continue row, and the console row.
 
-use super::{row_scroll, App, From, Screen, DEFAULT_BACKDROP, EDGE};
+use super::{row_scroll, span_scroll, App, From, Screen, DEFAULT_BACKDROP, EDGE};
 use crate::anim::{Fade, Spring, GLIDE, SNAP};
 use crate::art::Icon;
 use crate::gfx::{black, hex, white, RR, W};
@@ -75,15 +75,6 @@ fn top_rect(i: usize) -> RR {
     RR::new(EDGE + i as f32 * 80.0, TOP_Y, 64.0, 64.0, 32.0)
 }
 
-fn card_rect(i: usize, scroll: f32) -> RR {
-    RR::new(
-        EDGE + i as f32 * (CARD.0 + CARD_GAP) - scroll,
-        CONT_Y,
-        CARD.0,
-        CARD.1,
-        24.0,
-    )
-}
 
 fn tile_rect(i: usize, scroll: f32) -> RR {
     RR::new(
@@ -104,12 +95,31 @@ impl App {
         }
     }
 
+    /// A Continue card's width: the height times its box art's shape, so the art fills it
+    /// uncropped. Painted art keeps the standard card.
+    fn card_w(&self, i: usize) -> f32 {
+        let g = self.m.recent[i];
+        match self.m.games[g].aspect {
+            Some(a) if self.m.games[g].art.cover != 0 => (CARD.1 * a).clamp(200.0, 540.0).round(),
+            _ => CARD.0,
+        }
+    }
+
+    /// Where Continue card `i` starts, before scrolling.
+    fn card_x(&self, i: usize) -> f32 {
+        EDGE + (0..i).map(|j| self.card_w(j) + CARD_GAP).sum::<f32>()
+    }
+
+    fn card_rect(&self, i: usize, scroll: f32) -> RR {
+        RR::new(self.card_x(i) - scroll, CONT_Y, self.card_w(i), CARD.1, 24.0)
+    }
+
     fn home_rect(&self, band: usize, i: usize, target: bool) -> RR {
         let h = &self.home;
         let pick = |s: &Spring| if target { s.target } else { s.x };
         match band {
             0 => top_rect(i),
-            1 => card_rect(i, pick(&h.cont_scroll)),
+            1 => self.card_rect(i, pick(&h.cont_scroll)),
             _ => tile_rect(i, pick(&h.cons_scroll)),
         }
     }
@@ -240,13 +250,18 @@ impl App {
 
     fn home_scroll(&mut self) {
         let h = &self.home;
-        let c = row_scroll(
-            h.cont_scroll.target,
-            h.idx[1],
-            self.m.recent.len(),
-            CARD.0,
-            CARD_GAP,
-        );
+        let n = self.m.recent.len();
+        let c = if n == 0 {
+            0.0
+        } else {
+            let f = h.idx[1];
+            let (a, b) = (f.saturating_sub(1), (f + 1).min(n - 1));
+            span_scroll(
+                h.cont_scroll.target,
+                self.card_x(a),
+                self.card_x(b) + self.card_w(b),
+            )
+        };
         let s = row_scroll(
             h.cons_scroll.target,
             h.idx[2],
@@ -388,7 +403,7 @@ impl App {
         for (i, &g) in self.m.recent.clone().iter().enumerate() {
             let on = self.home.band == 1 && self.home.idx[1] == i;
             let lift = 1.0 + LIFT * self.lifts.get(200 + i as u32);
-            let mut r = card_rect(i, self.home.cont_scroll.x).scaled(lift);
+            let mut r = self.card_rect(i, self.home.cont_scroll.x).scaled(lift);
             if r.x > W || r.x + r.w < 0.0 {
                 continue;
             }
@@ -398,7 +413,11 @@ impl App {
             self.g
                 .shadow(r, 20.0, 40.0, if self.saver { 0.0 } else { 0.3 });
             let art = self.m.games[g].art;
-            let f = match self.a.art(art, 412, 309, now) {
+            let (aw, ah) = (
+                (self.card_w(i) * (1.0 + LIFT)).round() as u32,
+                (CARD.1 * (1.0 + LIFT)).round() as u32,
+            );
+            let f = match self.a.art(art, aw, ah, now) {
                 Some((tex, f)) => {
                     if f < 1.0 {
                         self.g.fill_rr(r, white(0.08));
@@ -504,7 +523,7 @@ impl App {
         self.home.seen[1] = true;
         self.home.cont_scroll.jump(0.0);
         self.home.hero_want = None;
-        card_rect(0, 0.0).scaled(1.0 + LIFT)
+        self.card_rect(0, 0.0).scaled(1.0 + LIFT)
     }
 
     fn rescan_rect(&mut self) -> RR {

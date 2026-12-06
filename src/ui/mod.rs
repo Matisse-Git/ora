@@ -1177,8 +1177,11 @@ pub fn row_scroll(cur: f32, f: usize, n: usize, w: f32, gap: f32) -> f32 {
         return 0.0;
     }
     let left = |i: usize| EDGE + i as f32 * (w + gap);
-    let lo = left(f.saturating_sub(1));
-    let hi = left((f + 1).min(n - 1)) + w;
+    span_scroll(cur, left(f.saturating_sub(1)), left((f + 1).min(n - 1)) + w)
+}
+
+/// Moves a scroll offset as little as it can so `lo..hi` (unscrolled) is on screen.
+pub fn span_scroll(cur: f32, lo: f32, hi: f32) -> f32 {
     let mut s = cur;
     if hi - s > W - EDGE {
         s = hi - (W - EDGE);

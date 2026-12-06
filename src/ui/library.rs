@@ -86,11 +86,23 @@ impl App {
             self.lib.scroll.x
         };
         let slide = if target { 0.0 } else { self.lib.slide.x };
+        // Box art takes its own shape inside the cell, standing on the cell's bottom edge.
+        let (w, h) = match self.lib.games.get(i).map(|&g| &self.m.games[g]) {
+            Some(g) if g.art.cover != 0 && g.aspect.is_some() => {
+                let a = g.aspect.unwrap_or(1.0).clamp(0.5, 2.0);
+                if a > bw / bh {
+                    (bw, (bw / a).round())
+                } else {
+                    ((bh * a).round(), bh)
+                }
+            }
+            _ => (bw, bh),
+        };
         RR::new(
-            EDGE + (i % cols) as f32 * px + slide,
-            GRID_Y + (i / cols) as f32 * py - scroll,
-            bw,
-            bh,
+            EDGE + (i % cols) as f32 * px + slide + (bw - w) / 2.0,
+            GRID_Y + (i / cols) as f32 * py - scroll + bh - h,
+            w,
+            h,
             12.0,
         )
     }
@@ -332,8 +344,7 @@ impl App {
 
         // Grid, fading into the backdrop between y 796 and 1056.
         let shape = self.lib_shape();
-        let (bw, bh) = shape.size();
-        let (aw, ah) = ((bw * 1.05).round() as u32, (bh * 1.05).round() as u32);
+        let (bw, _) = shape.size();
         let (_, py, cols) = self.lib_pitch();
         self.g.alpha = base * self.lib.grid_in.eased();
         self.g.vmask = Some((796.0, 1056.0));
@@ -356,6 +367,11 @@ impl App {
                 self.g.shadow(r, 20.0, 40.0, 0.3);
             }
             let art = self.m.games[g].art;
+            let base_r = self.lib_rect(i, true);
+            let (aw, ah) = (
+                (base_r.w * (1.0 + LIFT)).round() as u32,
+                (base_r.h * (1.0 + LIFT)).round() as u32,
+            );
             match self.a.art(art, aw, ah, now) {
                 Some((tex, f)) => {
                     if f < 1.0 {

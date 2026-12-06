@@ -71,6 +71,8 @@ pub struct Game {
     pub minutes: u32,
     pub blurb: String,
     pub art: ArtSpec,
+    /// The box art's width over height, once there is box art; tiles take its shape.
+    pub aspect: Option<f32>,
     pub fav: bool,
     pub resume: bool,
     pub saves: [Option<Save>; SLOTS],
@@ -206,6 +208,7 @@ impl Model {
     pub fn find_cover(&mut self, g: usize) -> bool {
         match self.cover_file(g).filter(|p| p.is_file()) {
             Some(p) => {
+                self.games[g].aspect = png_aspect(&p);
                 self.games[g].art.cover = crate::art::cover_id(&p);
                 true
             }
@@ -290,6 +293,7 @@ impl Model {
                     resume: false,
                     saves: [None; SLOTS],
                     path: Some(path),
+                    aspect: None,
                 });
             }
         }
@@ -365,6 +369,7 @@ impl Model {
                 resume: true,
                 saves: [None; SLOTS],
                 path: None,
+                aspect: None,
             });
         }
         // The first game has a few saves, so Load and the slots have something to show.
@@ -435,6 +440,7 @@ impl Model {
                     resume: played,
                     saves: [None; SLOTS],
                     path: None,
+                    aspect: None,
                 });
             }
         }
@@ -664,6 +670,19 @@ fn art_for(title: &str) -> ArtSpec {
         flip: (h >> 16) & 1 == 1,
         cover: 0,
     }
+}
+
+/// A PNG's width over height, from its header.
+fn png_aspect(p: &Path) -> Option<f32> {
+    use std::io::Read;
+    let mut b = [0u8; 24];
+    std::fs::File::open(p).ok()?.read_exact(&mut b).ok()?;
+    if &b[..4] != [0x89, b'P', b'N', b'G'] {
+        return None;
+    }
+    let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]) as f32;
+    let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]) as f32;
+    (w > 0.0 && h > 0.0).then(|| w / h)
 }
 
 /// A file's modification time in minutes since the epoch.

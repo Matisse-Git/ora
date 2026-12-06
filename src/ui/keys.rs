@@ -1,8 +1,9 @@
 //! The keyboard sheet: a frosted sheet with a field and an on-screen keyboard, for a
 //! network's password or the name of a hidden network, and for the ScreenScraper account.
 //!
-//! A types, B deletes (on an empty field it closes), X cycles abc, ABC and 123,
-//! Y shows the password, Start joins.
+//! A types, B deletes the letter before the cursor (on an empty field it closes), L1 and
+//! R1 move the cursor, X cycles abc, ABC, 123 and #+=, Y shows the password, Start joins.
+//! Shift once is one capital; Shift again locks capitals.
 
 use super::overlay::Overlay;
 use super::App;
@@ -93,8 +94,12 @@ pub struct Keys {
     /// The join was seen under way, so a failure now is this join's.
     under_way: bool,
     text: String,
-    /// 0 abc, 1 ABC, 2 123.
+    /// The cursor, in letters from the start.
+    cur: usize,
+    /// 0 abc, 1 ABC, 2 123, 3 #+=.
     mode: usize,
+    /// Capitals stay on (Shift twice).
+    caps: bool,
     row: usize,
     col: usize,
     show: bool,
@@ -103,13 +108,49 @@ pub struct Keys {
     wrong: bool,
 }
 
-const ROWS: [[&str; 3]; 3] = [
+/// Between them, 123 and #+= have every symbol on a computer keyboard.
+const ROWS: [[&str; 3]; 4] = [
     ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
     ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"],
-    ["1234567890", "-/:;()&@\"", ".,?!'#%"],
+    ["1234567890", "-/:;()$&@", ".,?!'\"#"],
+    ["[]{}%^*+=_", "\\|~<>`€£¥", ".,?!'\"#"],
 ];
 
 impl Keys {
+    /// The byte where letter `i` starts.
+    fn at(&self, i: usize) -> usize {
+        self.text.char_indices().nth(i).map_or(self.text.len(), |(b, _)| b)
+    }
+
+    fn len(&self) -> usize {
+        self.text.chars().count()
+    }
+
+    /// Types `c` at the cursor.
+    fn insert(&mut self, c: char, now: Instant) {
+        if self.len() >= 63 {
+            return;
+        }
+        let b = self.at(self.cur);
+        self.text.insert(b, c);
+        self.cur += 1;
+        self.typed_at = Some(now);
+        self.wrong = false;
+    }
+
+    /// Deletes the letter before the cursor. False if there is none.
+    fn back(&mut self) -> bool {
+        if self.cur == 0 {
+            return false;
+        }
+        let b = self.at(self.cur - 1);
+        self.text.remove(b);
+        self.cur -= 1;
+        self.typed_at = None;
+        self.wrong = false;
+        true
+    }
+
     fn rows(&self) -> Vec<Vec<(Key, f32)>> {
         let chars = ROWS[self.mode];
         let row = |s: &str| -> Vec<(Key, f32)> { s.chars().map(|c| (Key::Char(c), KEY_W)).collect() };
@@ -152,11 +193,14 @@ impl App {
     /// Opens the keyboard with `text` already in the field.
     pub(super) fn keys_open_with(&mut self, field: Field, text: String) {
         let name = field.plain();
+        let cur = text.chars().count();
         self.overlay_show(Overlay::Keys(Keys {
             field,
             under_way: false,
             text,
+            cur,
             mode: 0,
+            caps: false,
             // Opens on g.
             row: 1,
             col: 4,
@@ -232,24 +276,32 @@ impl App {
                 let key = rects[row][col].0;
                 match key {
                     Key::Char(c) => {
-                        if k.text.chars().count() < 63 {
-                            k.text.push(c);
-                            k.typed_at = Some(now);
-                            k.wrong = false;
-                            // A capital is one letter; back to lowercase after it.
-                            if k.mode == 1 {
-                                k.mode = 0;
-                            }
+                        k.insert(c, now);
+                        // A capital is one letter; back to lowercase after it, unless locked.
+                        if k.mode == 1 && !k.caps {
+                            k.mode = 0;
                         }
                     }
-                    Key::Space if !p.repeat => {
-                        k.text.push(' ');
-                        k.typed_at = Some(now);
+                    Key::Space if !p.repeat => k.insert(' ', now),
+                    // abc → one capital → capitals locked → abc; 123 ⇄ #+=.
+                    Key::Shift if !p.repeat => match (k.mode, k.caps) {
+                        (0, _) => k.mode = 1,
+                        (1, false) => k.caps = true,
+                        (1, true) => {
+                            k.mode = 0;
+                            k.caps = false;
+                        }
+                        (2, _) => k.mode = 3,
+                        _ => k.mode = 2,
+                    },
+                    Key::Mode if !p.repeat => {
+                        k.mode = if k.mode >= 2 { 0 } else { 2 };
+                        k.caps = false;
                     }
-                    Key::Shift if !p.repeat => k.mode = if k.mode == 1 { 0 } else { 1 },
-                    Key::Mode if !p.repeat => k.mode = if k.mode == 2 { 0 } else { 2 },
                     Key::Delete => {
-                        k.text.pop();
+                        if !k.back() && !p.repeat {
+                            self.bump_x.kick(-420.0);
+                        }
                     }
                     Key::Join if !p.repeat => self.keys_join(),
                     _ => {}
@@ -260,12 +312,31 @@ impl App {
                     if !p.repeat {
                         self.overlay_close();
                     }
-                } else {
-                    k.text.pop();
-                    k.wrong = false;
+                } else if !k.back() && !p.repeat {
+                    self.bump_x.kick(-420.0);
                 }
             }
-            Button::X if !p.repeat => k.mode = (k.mode + 1) % 3,
+            Button::L1 | Button::R1 => {
+                let next = if p.b == Button::L1 {
+                    k.cur.checked_sub(1)
+                } else {
+                    Some(k.cur + 1).filter(|&c| c <= k.len())
+                };
+                match next {
+                    Some(c) => {
+                        k.cur = c;
+                        k.typed_at = None;
+                    }
+                    None if !p.repeat => {
+                        self.bump_x.kick(if p.b == Button::L1 { -420.0 } else { 420.0 })
+                    }
+                    None => {}
+                }
+            }
+            Button::X if !p.repeat => {
+                k.mode = (k.mode + 1) % 4;
+                k.caps = false;
+            }
             Button::Y if !p.repeat => k.show = !k.show,
             Button::Start if !p.repeat => self.keys_join(),
             Button::Home if !p.repeat => self.overlay_close(),
@@ -391,8 +462,47 @@ impl App {
         self.ring_target = Some(rects[row][col].1.scaled(1.05));
     }
 
-    /// A tap on a key presses it at once.
+    /// Where each letter boundary falls, from the start of the text: as typed, or as dots
+    /// with the newest letter shown for a second.
+    fn keys_marks(&mut self, k: &Keys) -> Vec<f32> {
+        let mut xs = vec![0.0];
+        if k.show {
+            for i in 1..=k.len() {
+                let b = k.at(i);
+                xs.push(self.t.measure(&k.text[..b], KEY));
+            }
+        } else {
+            let recent = k.typed_at.is_some_and(|t| self.now - t < Duration::from_secs(1));
+            let mut x = 0.0;
+            for (i, c) in k.text.chars().enumerate() {
+                x += if recent && i + 1 == k.cur {
+                    self.t.measure(&c.to_string(), KEY) + 3.0
+                } else {
+                    23.0
+                };
+                xs.push(x);
+            }
+        }
+        xs
+    }
+
+    /// A tap on a key presses it at once; a tap in the field puts the cursor there.
     pub(super) fn keys_tap(&mut self, x: f32, y: f32) -> Option<bool> {
+        let field = RR::new(X0, SHEET_Y + 124.0, FIELD_W - 96.0, 84.0, 24.0);
+        if field.contains(x, y) {
+            let Some(Overlay::Keys(k)) = self.ov.take() else {
+                return None;
+            };
+            let xs = self.keys_marks(&k);
+            self.ov = Some(Overlay::Keys(k));
+            let k = self.keys()?;
+            let at = x - (X0 + 32.0) + field_scroll(&xs, k.cur);
+            k.cur = (0..xs.len())
+                .min_by(|&a, &b| (xs[a] - at).abs().total_cmp(&(xs[b] - at).abs()))
+                .unwrap_or(0);
+            k.typed_at = None;
+            return Some(false);
+        }
         let k = self.keys()?;
         let rects = k.rects(SHEET_Y);
         for (row, keys) in rects.iter().enumerate() {
@@ -447,30 +557,31 @@ impl App {
         self.g.fill_rr(field, black(0.4));
         let edge = if k.wrong { hex(0xFF6A5C, 0.8) } else { white(0.12) };
         self.g.stroke_rr(field, -1.5, 0.0, &|_, _| edge);
-        let mut x = field.x + 32.0;
         let cy = field.cy();
-        let n = k.text.chars().count();
+        let x0 = field.x + 32.0;
+        let xs = self.keys_marks(k);
+        let off = field_scroll(&xs, k.cur);
         let recent = k.typed_at.is_some_and(|t| now - t < Duration::from_secs(1));
+        self.g.clip(Some((field.x + 16.0, field.y, FIELD_W - 16.0 - 96.0, field.h)));
         if k.show {
-            x += self.t.draw(&mut self.g, &k.text, KEY, x, cy - 22.0, white(1.0));
+            self.t.draw(&mut self.g, &k.text, KEY, x0 - off, cy - 22.0, white(1.0));
         } else {
             for (i, c) in k.text.chars().enumerate() {
-                if i + 1 == n && recent {
-                    x += self
-                        .t
-                        .draw(&mut self.g, &c.to_string(), KEY, x, cy - 22.0, white(1.0))
-                        + 3.0;
+                let x = x0 - off + xs[i];
+                if recent && i + 1 == k.cur {
+                    self.t.draw(&mut self.g, &c.to_string(), KEY, x, cy - 22.0, white(1.0));
                 } else {
                     self.g
                         .fill_rr(RR::new(x + 3.0, cy - 7.0, 14.0, 14.0, 7.0), white(1.0));
-                    x += 23.0;
                 }
             }
         }
         if k.joining.is_none() {
+            let x = x0 - off + xs[k.cur];
             self.g
-                .fill_rr(RR::new(x + 4.0, cy - 20.0, 3.0, 40.0, 1.0), white(1.0));
+                .fill_rr(RR::new(x - 1.5, cy - 20.0, 3.0, 40.0, 1.0), white(1.0));
         }
+        self.g.clip(None);
         let eye = RR::new(field.x + field.w - 20.0 - 56.0, cy - 28.0, 56.0, 56.0, 28.0);
         if k.joining.is_some() {
             let s = self.secs();
@@ -526,7 +637,20 @@ impl App {
                         cy - 22.0,
                         fg,
                     ),
-                    Key::Shift => self.icon(Icon::Shift, rr.cx() - 18.0, cy - 18.0, 36.0, fg),
+                    Key::Shift if k.mode >= 2 => self.t.draw_center(
+                        &mut self.g,
+                        if k.mode == 2 { "#+=" } else { "123" },
+                        KEY_BOLD,
+                        rr.cx(),
+                        cy - 20.0,
+                        fg,
+                    ),
+                    Key::Shift => {
+                        self.icon(Icon::Shift, rr.cx() - 18.0, cy - 18.0 - if k.caps { 5.0 } else { 0.0 }, 36.0, fg);
+                        if k.caps {
+                            self.g.fill_rr(RR::new(rr.cx() - 12.0, cy + 18.0, 24.0, 4.0, 2.0), fg);
+                        }
+                    }
                     Key::Delete => self.icon(Icon::Delete, rr.cx() - 18.0, cy - 18.0, 36.0, fg),
                     Key::Mode => self.t.draw_center(
                         &mut self.g,
@@ -549,6 +673,17 @@ impl App {
             }
         }
         self.draw_ring_now();
-        self.hints(&[("START", k.field.go()), ("B", "Delete"), ("A", "Type")]);
+        self.hints(&[
+            ("START", k.field.go()),
+            ("L1 R1", "Move"),
+            ("B", "Delete"),
+            ("A", "Type"),
+        ]);
     }
+}
+
+/// How far the field's text slides left so the cursor stays in view.
+fn field_scroll(xs: &[f32], cur: usize) -> f32 {
+    let room = FIELD_W - 32.0 - 96.0 - 24.0;
+    (xs[cur.min(xs.len() - 1)] - room).max(0.0)
 }

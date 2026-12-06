@@ -43,6 +43,8 @@ impl Button {
                 | Button::Down
                 | Button::Left
                 | Button::Right
+                | Button::L1
+                | Button::R1
                 | Button::L2
                 | Button::R2
                 | Button::VolumeUp

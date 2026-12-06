@@ -121,7 +121,9 @@ settle, saves the frame and quits.
   - Software update: checks GitHub's releases once online, downloads into the other system
     partition, then asks for a restart. On Windows the check is real and the install acted out.
   - Wi-Fi: networks in range (strongest first, saved ones joined without a password), the
-    password keyboard (A types, B deletes, X changes case, Y shows the password, Start joins),
+    password keyboard (A types at the cursor, L1 / R1 move it, B deletes before it, X cycles
+    abc, ABC, 123 and #+= (every symbol), Shift twice locks capitals, Y shows the password,
+    Start joins; tapping the field puts the cursor there),
     hidden networks by name, and Forget. On Windows the networks are made up: eight characters
     or more join.
   - Bluetooth: paired, connected and nearby devices; A pairs and connects, and a connected

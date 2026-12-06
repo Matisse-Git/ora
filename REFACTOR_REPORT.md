@@ -11,7 +11,7 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
-| Rust, UI (`src/ui`) | 10,211 lines | 10,163 | −48 |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,182 | −29 (U1 added the two Forget dialogs) |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,219 | +67 (the table spells out every field per console; 19 lines are its new test) |
 | Unit tests | 15 | 17 | +2 |
 | Inputs from power to game | 2 | 2 | — |
@@ -92,3 +92,20 @@ clock and the live date row; with the stand-in backends, connecting "8BitDo Ulti
 in the list) and joining "Harbor Guest" (third) both move the item to the top and the focus
 moves with it; Time zone changed to Lisbon, `ora.conf` has `time_zone = Europe/Lisbon`, and a
 restart shows Lisbon.
+
+### U1 — Wiring fixes
+
+- **B-01 / A-04:** Quick-menu Volume and Brightness go through `settings_changed`, like the
+  Settings sliders: brightness is applied to the screen at once, and both are saved.
+  Before, Brightness only moved the slider and neither marked `ora.conf` for saving.
+- **B-04 / A-13:** "Forget this network" and "Forget this device" ask first, in the same
+  dialog as Delete game (coral Forget, Cancel focused). Delete, Forget network and Forget
+  device share `alert_ask`.
+- **B-05 / A-14:** Settings keeps each tab's focused row across L1/R1. The other two parts
+  of B-05 were already true and the audit was wrong about them: Library keeps focus per
+  shelf (`lib.memory`), and back from Files lands on the Files row. Audit corrected.
+
+Checked: release build, 17 tests; Quick menu Brightness −2 steps and Volume −1 step leave
+`brightness = 50` and `volume = 55` in `ora.conf`; screenshots of both Forget dialogs, Cancel
+(network still joined) and Forget (network forgotten); Display tab keeps "Dim screen" after
+R1, R1, L1, L1; Library keeps "Ember Keep" (third) after R1, L1; back from Files on Files.

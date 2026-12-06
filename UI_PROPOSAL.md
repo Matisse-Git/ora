@@ -131,7 +131,7 @@ setting is more than one sheet away, and every tab has 3–6 rows.
 | B-02 | Screen mode is saved (`screen_mode` in `ora.conf`), and used for the next game | A-09 | new conf key; default stays Fit |
 | B-03 | Detail › More › Saves lists the Resume point and slots (same tiles as the Quick menu's Load); A launches the game and loads that state | A-05 | reuses `slots_*`; or, if you prefer, the row becomes an info row "<n> saves" and loading stays in the Quick menu |
 | B-04 | Forget network / Forget device ask first, Cancel focused | A-13 | uses the existing alert |
-| B-05 | Settings keeps each tab's focused row across L1/R1 and across visits; back from Files lands on the Files row; Library keeps focus per shelf | A-14 | |
+| B-05 | Settings keeps each tab's focused row across L1/R1 and across visits; back from Files lands on the Files row; Library keeps focus per shelf | A-14 | the last two were already true (found in U1); only the Settings change was needed |
 | B-06 | "Reduce transparency" switch drives the existing visual saver (`App::saver`), saved as `reduce_transparency`; F3 still toggles it on a PC | A-06 | the Performance profile named "Battery saver" keeps its name; the visual one gets the Apple-style name, so the two no longer collide |
 | B-07 | Time zone and 24-hour clock sheets apply as they do today (`settings_changed` cases move with them) | — | |
 | B-08 | `ora.conf` keys stay as they are; only `screen_mode` and `reduce_transparency` are added | — | no migration needed |

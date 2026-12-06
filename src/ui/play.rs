@@ -732,6 +732,7 @@ impl App {
                         Id::Brightness
                     };
                     self.settings.set_level(id, v as u8);
+                    self.settings_changed(id);
                     return;
                 }
                 let next = (0..8).find(|&j| {

@@ -57,13 +57,18 @@ pub struct Sheet {
 pub enum AlertFor {
     Battery,
     Delete(usize),
+    /// The network in `App::net_sheet`.
+    ForgetNetwork,
+    /// The Bluetooth device in `App::bt_mac`.
+    ForgetDevice,
 }
 
 pub struct Alert {
     what: AlertFor,
     focus: usize,
     in_game: bool,
-    /// The game's title, kept: the game is gone while the dialog fades out.
+    /// The game's title, or the network's or device's name, kept: the thing is gone while
+    /// the dialog fades out.
     title: String,
 }
 
@@ -176,13 +181,13 @@ impl App {
         }));
     }
 
-    /// Asks before deleting game `g`. Cancel has the focus.
-    fn alert_delete(&mut self, g: usize) {
+    /// Asks before deleting a game or forgetting a network or device. Cancel has the focus.
+    fn alert_ask(&mut self, what: AlertFor, title: String) {
         self.overlay_show(Overlay::Alert(Alert {
-            what: AlertFor::Delete(g),
+            what,
             focus: 1,
             in_game: false,
-            title: self.m.games[g].title.clone(),
+            title,
         }));
     }
 
@@ -225,6 +230,14 @@ impl App {
                     match what {
                         AlertFor::Battery if first => self.sleep(),
                         AlertFor::Delete(g) if first => self.delete_game(g),
+                        AlertFor::ForgetNetwork if first => {
+                            let ssid = self.net_sheet.clone();
+                            self.wifi.send(Cmd::Forget(ssid.clone()));
+                            self.toast(&format!("Forgot {ssid}"));
+                        }
+                        AlertFor::ForgetDevice if first => {
+                            self.bt.send(crate::bt::Cmd::Forget(self.bt_mac.clone()))
+                        }
                         _ => {}
                     }
                 }
@@ -359,18 +372,18 @@ impl App {
                 self.overlay_close();
             }
             Id::BtForget => {
-                self.bt.send(crate::bt::Cmd::Forget(self.bt_mac.clone()));
-                self.overlay_close();
+                let name = self
+                    .bt_st
+                    .devices
+                    .iter()
+                    .find(|d| d.mac == self.bt_mac)
+                    .map_or_else(String::new, |d| d.name.clone());
+                self.alert_ask(AlertFor::ForgetDevice, name);
             }
-            Id::Forget => {
-                let ssid = self.net_sheet.clone();
-                self.wifi.send(Cmd::Forget(ssid.clone()));
-                self.overlay_close();
-                self.toast(&format!("Forgot {ssid}"));
-            }
+            Id::Forget => self.alert_ask(AlertFor::ForgetNetwork, self.net_sheet.clone()),
             Id::DeleteGame => {
                 if let SheetFor::Game(g) = what {
-                    self.alert_delete(g);
+                    self.alert_ask(AlertFor::Delete(g), self.m.games[g].title.clone());
                 }
             }
             Id::LoadState => {
@@ -529,10 +542,15 @@ impl App {
                     ["Sleep", "Keep Going"]
                 }
             }
-            AlertFor::Delete(_) => {
+            AlertFor::Delete(_) | AlertFor::ForgetNetwork | AlertFor::ForgetDevice => {
+                let (question, yes) = match a.what {
+                    AlertFor::ForgetNetwork => ("Forget this network?", "Forget"),
+                    AlertFor::ForgetDevice => ("Forget this device?", "Forget"),
+                    _ => ("Delete this game?", "Delete"),
+                };
                 self.t.draw_center(
                     &mut self.g,
-                    "Delete this game?",
+                    question,
                     text::TITLE_M,
                     s.cx(),
                     s.y + 64.0,
@@ -546,10 +564,10 @@ impl App {
                     s.y + 136.0,
                     white(0.72),
                 );
-                ["Delete", "Cancel"]
+                [yes, "Cancel"]
             }
         };
-        let danger = matches!(a.what, AlertFor::Delete(_));
+        let danger = a.what != AlertFor::Battery;
         for i in 0..2 {
             let lift = 1.0 + 0.03 * self.lifts.get(60_000 + i as u32);
             let mut r = b[i].moved(0.0, rise).scaled(lift);

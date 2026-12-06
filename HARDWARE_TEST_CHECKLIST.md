@@ -33,3 +33,11 @@ Features built but, per the old README, never confirmed on the RP5.
       30 min idle on Home: ______
 - [ ] `idle.txt` exists a minute after boot, with `free`, `loadavg` and a process list
 - [ ] Everything else behaves as before
+
+## U1 — wiring fixes
+
+- [ ] In a game, Home › Brightness changes the screen brightness as you press Left/Right,
+      and it is the same after a restart
+- [ ] Home › Volume in a game is the same after a restart
+- [ ] Forgetting a saved network asks first; after Forget it no longer joins on its own
+- [ ] Forgetting a paired Bluetooth device asks first; after Forget it has to pair again

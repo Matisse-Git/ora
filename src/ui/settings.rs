@@ -598,8 +598,8 @@ impl App {
                     return;
                 }
                 let s = &mut self.settings;
+                // Each tab keeps the row it had in focus.
                 s.tab = next as usize;
-                s.focus[s.tab] = 0;
                 s.slide.jump(64.0 * dir as f32);
                 s.slide.set(0.0);
                 s.fade = Fade::new(0.0, 180.0, 120.0);

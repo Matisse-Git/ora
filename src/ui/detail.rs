@@ -80,6 +80,7 @@ impl App {
                 Action::Favorite => {
                     let g = self.detail.game;
                     self.m.games[g].fav = !self.m.games[g].fav;
+                    self.m.save_data();
                 }
                 Action::More => {
                     let g = self.detail.game;

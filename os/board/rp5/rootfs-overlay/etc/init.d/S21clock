@@ -1,0 +1,18 @@
+#!/bin/sh
+# Keeps the clock between restarts when Wi-Fi can't set it: the time is saved when the
+# handheld turns off, and put back at boot if the clock is behind it.
+
+F=/ora/system/clock
+
+case "$1" in
+start)
+	[ -f "$F" ] || exit 0
+	saved=$(cat "$F")
+	now=$(date +%s)
+	[ "$saved" -gt "$now" ] 2>/dev/null && date -s "@$saved" >/dev/null
+	;;
+stop)
+	[ -d /ora/system ] && date +%s > "$F"
+	;;
+esac
+exit 0

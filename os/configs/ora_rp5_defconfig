@@ -52,6 +52,18 @@ BR2_PACKAGE_ALSA_UTILS=y
 BR2_PACKAGE_ALSA_UTILS_AMIXER=y
 BR2_PACKAGE_ALSA_UTILS_APLAY=y
 
+# Wi-Fi: wpa_supplicant, which ora drives through its control socket (S41wifi starts it),
+# and the regulatory database. BusyBox's udhcpc gets the address and its ntpd the time.
+BR2_PACKAGE_WPA_SUPPLICANT=y
+BR2_PACKAGE_WPA_SUPPLICANT_CTRL_IFACE=y
+BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
+BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+BR2_PACKAGE_WIRELESS_REGDB=y
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ORA_PATH)/board/rp5/busybox.fragment"
+
+# Time zones, for Settings > System > Time zone
+BR2_TARGET_TZ_INFO=y
+
 # The games partition, made on first boot
 BR2_PACKAGE_EXFATPROGS=y
 BR2_PACKAGE_GPTFDISK=y

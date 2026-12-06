@@ -221,6 +221,7 @@ impl App {
             Button::Y if !p.repeat && n > 0 => {
                 let g = self.lib.games[f];
                 self.m.games[g].fav = !self.m.games[g].fav;
+                self.m.save_data();
             }
             Button::A if !p.repeat && n > 0 => {
                 let g = self.lib.games[f];

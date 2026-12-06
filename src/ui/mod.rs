@@ -16,9 +16,12 @@ use crate::art::{ArtSpec, Icon, Kind as ArtKind};
 use crate::assets::Assets;
 use crate::gfx::{black, hex, white, Col, Gfx, H, RR, W};
 use crate::input::{Button, Press};
-use crate::model::Model;
-use crate::platform;
+use crate::model::{Model, Sort};
+use crate::platform::{self, Battery};
+use crate::store::Conf;
 use crate::text::{self, Text};
+use crate::wifi::{self, Wifi};
+use cards::Id;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -95,8 +98,9 @@ pub struct App {
     /// Battery saver: solid surfaces on true black, no blur.
     pub saver: bool,
     pub screen: Screen,
-    /// Set by Power → Turn off; the main loop exits.
+    /// Set by Power → Turn off or Restart; the main loop exits and does it.
     pub quit: bool,
+    pub restart: bool,
     now: Instant,
     started: Instant,
     vis_home: Fade,
@@ -132,6 +136,14 @@ pub struct App {
     /// Asleep: the screen is black until any button.
     sleeping: bool,
     sleep_fade: Fade,
+    /// The machine was suspended in this sleep (once the screen faded out).
+    suspended: bool,
+    /// The last button or stick movement, for dimming and sleeping.
+    last_input: Instant,
+    dimmed: bool,
+    /// Volume or brightness changed with the keys: what, the level, and when.
+    hud: Option<(Icon, u8, Instant)>,
+    hud_fade: Fade,
     /// A made-up battery level (F4), for trying the low battery dialog.
     battery_sim: Option<u8>,
     /// The low battery dialog was closed; it won't come back this discharge.
@@ -144,8 +156,17 @@ pub struct App {
     toast_prev: Option<String>,
     toast_fade: Fade,
     clock: String,
-    battery: u8,
+    battery: Battery,
     last_poll: Instant,
+    /// Saved settings, and when they last changed (they are written a second later).
+    conf: Conf,
+    conf_dirty: Option<Instant>,
+    wifi: Wifi,
+    /// The Wi-Fi thread's state, copied every quarter second.
+    net: wifi::State,
+    net_at: Instant,
+    /// The network the network sheet is about.
+    net_sheet: String,
     /// Where the emulators are.
     emu: Emu,
     audio: Option<sdl2::AudioSubsystem>,
@@ -167,8 +188,26 @@ pub const EDGE: f32 = 96.0;
 pub const LR: &str = "LR";
 
 impl App {
-    pub fn new(g: Gfx, a: Assets, m: Model, emu: Emu, audio: Option<sdl2::AudioSubsystem>) -> App {
+    pub fn new(
+        g: Gfx,
+        a: Assets,
+        mut m: Model,
+        emu: Emu,
+        audio: Option<sdl2::AudioSubsystem>,
+        conf: Conf,
+    ) -> App {
         let now = Instant::now();
+        let settings = SettingsState::new(&m, &conf);
+        m.set_region(settings.choice(Id::ConsoleNames));
+        m.sort = match conf.get("sort") {
+            Some("year") => Sort::Year,
+            Some("played") => Sort::Played,
+            _ => Sort::Title,
+        };
+        m.fav_only = conf.flag("favorites_only", false);
+        platform::set_time_zone(settings.time_zone());
+        platform::set_brightness(settings.level(Id::Brightness));
+        let wifi = Wifi::start(settings.wifi_on());
         let first = m
             .recent
             .first()
@@ -180,12 +219,13 @@ impl App {
             home: HomeState::new(),
             lib: LibState::new(),
             detail: DetailState::new(),
-            settings: SettingsState::new(&m),
+            settings,
             play: PlayState::new(),
             m,
             saver: false,
             screen: Screen::Home,
             quit: false,
+            restart: false,
             now,
             started: now,
             vis_home: Fade::new(0.0, 180.0, 120.0),
@@ -212,6 +252,11 @@ impl App {
             splash: None,
             sleeping: false,
             sleep_fade: Fade::new(0.0, 300.0, 120.0),
+            suspended: false,
+            last_input: now,
+            dimmed: false,
+            hud: None,
+            hud_fade: Fade::new(0.0, 120.0, 180.0),
             battery_sim: None,
             battery_asked: false,
             scan: None,
@@ -222,6 +267,12 @@ impl App {
             clock: platform::clock(),
             battery: platform::battery(),
             last_poll: now,
+            conf,
+            conf_dirty: None,
+            net: wifi.state(),
+            wifi,
+            net_at: now,
+            net_sheet: String::new(),
             emu,
             audio,
             pad: Default::default(),
@@ -286,16 +337,47 @@ impl App {
     }
 
     pub fn press(&mut self, p: Press) {
+        self.last_input = self.now;
         // Buttons do nothing during the splash and are not queued.
         if self.splash.is_some() {
             return;
         }
         if self.sleeping {
             if !p.repeat {
-                self.sleeping = false;
-                self.sleep_fade.set(false);
+                self.wake();
             }
             return;
+        }
+        // A dimmed screen: the first press only brightens it.
+        if self.dimmed {
+            self.undim();
+            return;
+        }
+        match p.b {
+            Button::VolumeUp | Button::VolumeDown => {
+                let dir: i32 = if p.b == Button::VolumeUp { 5 } else { -5 };
+                let v = (self.settings.level(Id::Volume) as i32 + dir).clamp(0, 100) as u8;
+                self.settings.set_level(Id::Volume, v);
+                self.conf_dirty = Some(self.now);
+                self.hud_show(Icon::Volume, v);
+                return;
+            }
+            Button::Power => {
+                if !p.repeat {
+                    self.sleep();
+                }
+                return;
+            }
+            Button::PowerHold => {
+                if !matches!(self.ov, Some(overlay::Overlay::Keys(_))) || !self.ov_open {
+                    if self.screen == Screen::Game && self.play.can_menu(self.now) {
+                        self.quick_open();
+                    }
+                    self.power_sheet();
+                }
+                return;
+            }
+            _ => {}
         }
         if self.ov_open {
             self.overlay_press(p);
@@ -350,7 +432,75 @@ impl App {
     }
 
     fn battery_level(&self) -> u8 {
-        self.battery_sim.unwrap_or(self.battery)
+        self.battery_sim.unwrap_or(self.battery.level)
+    }
+
+    /// A button or stick is held: that counts as use, for dimming and sleeping.
+    pub fn activity(&mut self) {
+        self.last_input = self.now;
+        if self.dimmed {
+            self.undim();
+        }
+    }
+
+    /// The left stick and dead zone settings, for the input.
+    pub fn stick_settings(&self) -> (bool, f32) {
+        (self.settings.stick_nav(), self.settings.dead_zone())
+    }
+
+    /// The screen at the Brightness setting.
+    fn brightness_apply(&mut self) {
+        if !self.sleeping && !self.dimmed {
+            platform::set_brightness(self.settings.level(Id::Brightness));
+        }
+    }
+
+    fn undim(&mut self) {
+        self.dimmed = false;
+        self.brightness_apply();
+    }
+
+    fn hud_show(&mut self, i: Icon, v: u8) {
+        self.hud = Some((i, v, self.now));
+        self.hud_fade.set(true);
+    }
+
+    /// Writes the settings and the library's favorites and play time now.
+    fn save_now(&mut self) {
+        self.settings.to_conf(&mut self.conf);
+        self.conf.save();
+        self.conf_dirty = None;
+    }
+
+    /// Turn off (or restart): the game's progress and the settings are written first.
+    fn shut_down(&mut self, restart: bool) {
+        self.play_stop();
+        self.save_now();
+        self.m.save_data();
+        self.restart = restart;
+        self.quit = true;
+    }
+
+    /// Dimming after a while without input, and sleeping after longer. A game being played
+    /// never sleeps by itself.
+    fn idle_check(&mut self) {
+        if self.sleeping || self.splash.is_some() {
+            return;
+        }
+        let idle = self.now - self.last_input;
+        if let Some(d) = self.settings.dim_after() {
+            if idle >= d && !self.dimmed {
+                self.dimmed = true;
+                let low = self.settings.level(Id::Brightness).min(10);
+                platform::set_brightness(low);
+            }
+        }
+        if let Some(d) = self.settings.sleep_after() {
+            let typing = self.ov_open && matches!(self.ov, Some(overlay::Overlay::Keys(_)));
+            if idle >= d && self.screen != Screen::Game && !typing {
+                self.sleep();
+            }
+        }
     }
 
     /// Advances animations by `dt` seconds. Returns true while anything is still moving.
@@ -363,9 +513,24 @@ impl App {
             self.clock = platform::clock();
             self.battery = platform::battery();
         }
-        // At 5% the dialog asks once per discharge.
+        if self.now - self.net_at > Duration::from_millis(250) {
+            self.net_at = self.now;
+            self.net = self.wifi.state();
+        }
+        if self.conf_dirty.is_some_and(|t| self.now - t > Duration::from_secs(1)) {
+            self.save_now();
+        }
+        self.idle_check();
+        // Asleep: once the screen has faded to black, the machine suspends until the power
+        // key. Where it can't, the screen just stays off until any button.
+        if self.sleeping && !self.suspended && self.sleep_fade.v >= 1.0 {
+            self.suspended = true;
+            platform::screen_off();
+            platform::suspend();
+        }
+        // At 5% the dialog asks once per discharge, unless charging.
         let level = self.battery_level();
-        if level > 5 {
+        if level > 5 || (self.battery.charging && self.battery_sim.is_none()) {
             self.battery_asked = false;
         } else if !self.battery_asked && self.ov.is_none() && self.splash.is_none() {
             self.battery_asked = true;
@@ -443,6 +608,16 @@ impl App {
             }
             busy = true;
         }
+        if let Some((_, _, at)) = self.hud {
+            if self.now - at > Duration::from_millis(1500) {
+                self.hud_fade.set(false);
+            }
+            busy = true;
+        }
+        busy |= self.hud_fade.step(dt);
+        if self.hud_fade.v == 0.0 && self.hud_fade.target == 0.0 {
+            self.hud = None;
+        }
         busy |= self.toast_fade.step(dt);
         if self.toast_fade.v >= 1.0 {
             self.toast_prev = None;
@@ -497,6 +672,7 @@ impl App {
             self.g.alpha = 1.0;
         }
         self.draw_toast();
+        self.draw_hud();
         self.splash_draw();
         let s = self.sleep_fade.eased();
         if s > 0.0 {
@@ -707,7 +883,7 @@ impl App {
     }
 
     fn wifi_on(&self) -> bool {
-        platform::wifi_connected() && self.settings.wifi_on()
+        self.settings.wifi_on() && self.net.connected.is_some()
     }
 
     /// Wi-Fi, battery and clock in a glass pill at the top right. The percentage shows
@@ -772,6 +948,31 @@ impl App {
             ),
             c,
         );
+    }
+
+    /// The volume level, top center like a toast: the icon and a bar.
+    fn draw_hud(&mut self) {
+        let Some((icon, v, _)) = self.hud else {
+            return;
+        };
+        let e = self.hud_fade.eased();
+        if e <= 0.0 {
+            return;
+        }
+        self.g.alpha = e;
+        let w = 440.0;
+        let y = 40.0 - 12.0 * (1.0 - e);
+        let r = RR::new((W - w) / 2.0, y, w, 64.0, 32.0);
+        if self.screen == Screen::Game {
+            self.g.fill_rr(r, black(0.55));
+        } else {
+            self.glass(r, false);
+        }
+        self.icon(icon, r.x + 28.0, r.cy() - 16.0, 32.0, white(1.0));
+        let track = RR::new(r.x + 84.0, r.cy() - 6.0, w - 84.0 - 32.0, 12.0, 6.0);
+        self.g.fill_rr(track, white(0.18));
+        self.g.bar_fill(track, v as f32 / 100.0, white(1.0));
+        self.g.alpha = 1.0;
     }
 
     /// Toasts: glass, top center, in with a 12 px drop. Over a game the pill skips the blur.
@@ -844,10 +1045,31 @@ impl App {
         });
     }
 
-    /// Sleep: the screen fades to black and any button wakes it.
+    /// Sleep: a game pauses in its Quick menu (which writes its battery save), settings are
+    /// written, the screen fades to black, then the machine suspends.
     fn sleep(&mut self) {
+        if self.sleeping {
+            return;
+        }
+        if self.screen == Screen::Game && self.play.can_menu(self.now) {
+            self.quick_open();
+        }
+        self.save_now();
+        self.m.save_data();
         self.sleeping = true;
+        self.suspended = false;
         self.sleep_fade.set(true);
+    }
+
+    fn wake(&mut self) {
+        self.sleeping = false;
+        self.dimmed = false;
+        self.last_input = self.now;
+        self.sleep_fade.set(false);
+        self.brightness_apply();
+        // The clock and battery moved on while asleep.
+        self.clock = platform::clock();
+        self.battery = platform::battery();
     }
 }
 

@@ -2,6 +2,7 @@
 //! working on the interface (`Model::fake`).
 
 use crate::art::{ArtSpec, ConsoleLook, Form, Kind};
+use crate::store::{self, GameData};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,6 +36,8 @@ impl Shape {
 pub struct Console {
     pub id: &'static str,
     pub name: &'static str,
+    /// The name in the Americas, Europe and Japan: `name` is one of them.
+    pub names: [&'static str; 3],
     pub shape: Shape,
     pub look: ConsoleLook,
 }
@@ -94,6 +97,8 @@ pub struct Model {
     pub games_dir: Option<PathBuf>,
     /// Where battery saves and save states go: `<saves>/<console id>/<game>.<ext>`.
     pub saves_dir: Option<PathBuf>,
+    /// Favorites and play time: `library.txt`.
+    pub data: Option<PathBuf>,
 }
 
 impl Model {
@@ -225,8 +230,9 @@ impl Model {
 
     /// The real library: `<games>/<console id>/*` by file type, with saves from `saves`.
     /// Recent games are the ones with save files, newest first.
-    pub fn scan(games_dir: &Path, saves_dir: &Path) -> Model {
+    pub fn scan(games_dir: &Path, saves_dir: &Path, data: Option<&Path>) -> Model {
         let consoles = consoles();
+        let known = data.map(store::load_library).unwrap_or_default();
         let mut games = Vec::new();
         for (c, con) in consoles.iter().enumerate() {
             let Ok(dir) = std::fs::read_dir(games_dir.join(con.id)) else {
@@ -273,7 +279,14 @@ impl Model {
             fav_only: false,
             games_dir: Some(games_dir.to_path_buf()),
             saves_dir: Some(saves_dir.to_path_buf()),
+            data: data.map(Path::to_path_buf),
         };
+        for g in 0..m.games.len() {
+            if let Some(d) = m.data_key(g).and_then(|k| known.get(&k).copied()) {
+                m.games[g].fav = d.fav;
+                m.games[g].minutes = d.minutes;
+            }
+        }
         let mut played: Vec<(i64, usize)> = Vec::new();
         for g in 0..m.games.len() {
             m.read_saves(g);
@@ -408,8 +421,106 @@ impl Model {
             fav_only: false,
             games_dir: None,
             saves_dir: None,
+            data: None,
         }
     }
+
+    /// Console names as said in the Americas (0), Europe (1) or Japan (2).
+    pub fn set_region(&mut self, r: usize) {
+        for c in self.consoles.iter_mut() {
+            c.name = c.names[r.min(2)];
+        }
+    }
+
+    /// `<console id>/<file name>`: how `library.txt` knows a game.
+    fn data_key(&self, g: usize) -> Option<String> {
+        let game = &self.games[g];
+        let file = game.path.as_ref()?.file_name()?.to_string_lossy().into_owned();
+        Some(format!("{}/{}", self.consoles[game.console].id, file))
+    }
+
+    /// Writes favorites and play time to `library.txt`, keeping what it says about games
+    /// that aren't on the card now.
+    pub fn save_data(&self) {
+        let Some(p) = &self.data else {
+            return;
+        };
+        let mut all = store::load_library(p);
+        for g in 0..self.games.len() {
+            if let Some(k) = self.data_key(g) {
+                let game = &self.games[g];
+                all.insert(
+                    k,
+                    GameData {
+                        fav: game.fav,
+                        minutes: game.minutes,
+                    },
+                );
+            }
+        }
+        store::save_library(p, &all);
+    }
+
+    /// Deletes game `g`'s files from the card: a .cue's tracks and an .m3u's discs too.
+    /// Its saves stay.
+    pub fn delete_files(&self, g: usize) -> std::io::Result<()> {
+        let Some(path) = self.games[g].path.clone() else {
+            return Ok(());
+        };
+        let mut files = vec![path.clone()];
+        let mut i = 0;
+        while i < files.len() {
+            files.extend(listed_files(&files[i]));
+            i += 1;
+        }
+        for f in files.iter().skip(1) {
+            let _ = std::fs::remove_file(f);
+        }
+        std::fs::remove_file(&path)
+    }
+}
+
+/// The files a .cue (its FILE lines) or an .m3u (one per line) points to, next to it.
+fn listed_files(p: &Path) -> Vec<PathBuf> {
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let Some(dir) = p.parent() else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read_to_string(p) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = match ext.as_deref() {
+        Some("cue") => text
+            .lines()
+            .filter_map(|l| {
+                let l = l.trim();
+                let rest = l.strip_prefix("FILE ").or_else(|| l.strip_prefix("file "))?;
+                let name = if let Some(q) = rest.strip_prefix('"') {
+                    q.split('"').next()?
+                } else {
+                    rest.split_whitespace().next()?
+                };
+                Some(name.to_string())
+            })
+            .collect(),
+        Some("m3u") => text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(str::to_string)
+            .collect(),
+        _ => return Vec::new(),
+    };
+    names
+        .into_iter()
+        // Only files in the same folder: never a path that climbs out of it.
+        .filter(|n| !n.contains('/') && !n.contains('\\') && n != ".." && n != ".")
+        .map(|n| dir.join(n))
+        .filter(|f| f.is_file())
+        .collect()
 }
 
 /// The consoles ora knows, in Home's order.
@@ -425,42 +536,49 @@ fn consoles() -> Vec<Console> {
         Console {
             id: "nes",
             name: "Nintendo Entertainment System",
+            names: ["Nintendo Entertainment System", "Nintendo Entertainment System", "Famicom"],
             shape: Shape::Tall,
             look: look(home, 0xD9D6CF, 0x6E6C69, 0xB8362E),
         },
         Console {
             id: "genesis",
             name: "Genesis",
+            names: ["Genesis", "Mega Drive", "Mega Drive"],
             shape: Shape::Tall,
             look: look(home, 0x2C2C30, 0x1A1A1D, 0xC9302C),
         },
         Console {
             id: "gb",
             name: "Game Boy",
+            names: ["Game Boy", "Game Boy", "Game Boy"],
             shape: Shape::Square,
             look: look(Form::Tall, 0xCFCBC4, 0xCFCBC4, 0x9C2D5A),
         },
         Console {
             id: "snes",
             name: "Super Nintendo",
+            names: ["Super Nintendo", "Super Nintendo", "Super Famicom"],
             shape: Shape::Wide,
             look: look(home, 0xD7D5DC, 0xA9A6B2, 0x6B5BA8),
         },
         Console {
             id: "ps1",
             name: "PlayStation",
+            names: ["PlayStation", "PlayStation", "PlayStation"],
             shape: Shape::Square,
             look: look(Form::Home { round_lid: true }, 0xD3D3CF, 0xA9A9A5, 0x4A6FC9),
         },
         Console {
             id: "n64",
             name: "Nintendo 64",
+            names: ["Nintendo 64", "Nintendo 64", "Nintendo 64"],
             shape: Shape::Wide,
             look: look(home, 0x3A3A40, 0x232327, 0x4A7BD0),
         },
         Console {
             id: "gba",
             name: "Game Boy Advance",
+            names: ["Game Boy Advance", "Game Boy Advance", "Game Boy Advance"],
             shape: Shape::Square,
             look: look(Form::Wide, 0x5B4FA8, 0x4A408C, 0xD8D4F0),
         },

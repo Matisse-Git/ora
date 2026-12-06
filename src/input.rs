@@ -1,7 +1,8 @@
 //! The handheld's buttons, from a keyboard or any game controller.
 //!
 //! Keyboard: arrows = D-pad, Z = A, X = B, A = X, S = Y, Q / W = L1 / R1, 1 / 2 = L2 / R2,
-//! Enter = Start, Right Shift = Select, Esc = Home.
+//! Enter = Start, Right Shift = Select, Esc = Home, - / = = volume, P = power.
+//! The handheld's own volume and power keys arrive as keyboard keys too.
 
 use sdl2::controller::{Axis, Button as Pad, GameController};
 use sdl2::event::Event;
@@ -26,13 +27,26 @@ pub enum Button {
     Start,
     Select,
     Home,
+    VolumeUp,
+    VolumeDown,
+    /// The power key, pressed and let go within 800 ms.
+    Power,
+    /// The power key, held 800 ms.
+    PowerHold,
 }
 
 impl Button {
     pub fn repeats(self) -> bool {
         matches!(
             self,
-            Button::Up | Button::Down | Button::Left | Button::Right | Button::L2 | Button::R2
+            Button::Up
+                | Button::Down
+                | Button::Left
+                | Button::Right
+                | Button::L2
+                | Button::R2
+                | Button::VolumeUp
+                | Button::VolumeDown
         )
     }
 }
@@ -53,6 +67,7 @@ const FIRST: Duration = Duration::from_millis(380);
 const STEP: Duration = Duration::from_millis(90);
 const FAST: Duration = Duration::from_millis(60);
 const FAST_AFTER: Duration = Duration::from_millis(1000);
+const POWER_HOLD: Duration = Duration::from_millis(800);
 
 pub struct Input {
     gc: GameControllerSubsystem,
@@ -61,10 +76,16 @@ pub struct Input {
     held: Option<(Button, Instant, Instant)>,
     /// Stick directions currently pushed, so they act like D-pad presses.
     stick: [bool; 4],
-    /// Every button held right now, as bits of `Button as u16`.
-    down: u16,
+    /// Every button held right now, as bits of `Button as u32`.
+    down: u32,
     /// Left stick x, y, right stick x, y.
     axes: [i16; 4],
+    /// When the power key went down, until it is let go or counts as held.
+    power: Option<Instant>,
+    /// The left stick moves focus like the D-pad.
+    pub stick_nav: bool,
+    /// How far a stick moves before it counts, 0 to 1.
+    pub dead_zone: f32,
 }
 
 fn key(k: Keycode) -> Option<Button> {
@@ -84,6 +105,8 @@ fn key(k: Keycode) -> Option<Button> {
         Keycode::Return => Button::Start,
         Keycode::RShift => Button::Select,
         Keycode::Escape => Button::Home,
+        Keycode::VolumeUp | Keycode::Equals => Button::VolumeUp,
+        Keycode::VolumeDown | Keycode::Minus => Button::VolumeDown,
         _ => return None,
     })
 }
@@ -118,11 +141,14 @@ impl Input {
             stick: [false; 4],
             down: 0,
             axes: [0; 4],
+            power: None,
+            stick_nav: true,
+            dead_zone: 0.15,
         }
     }
 
     fn down(&mut self, b: Button, now: Instant, out: &mut Vec<Press>) {
-        self.down |= 1 << b as u16;
+        self.down |= 1 << b as u32;
         out.push(Press { b, repeat: false });
         if b.repeats() {
             self.held = Some((b, now, now));
@@ -130,7 +156,7 @@ impl Input {
     }
 
     fn up(&mut self, b: Button) {
-        self.down &= !(1 << b as u16);
+        self.down &= !(1 << b as u32);
         if matches!(self.held, Some((h, _, _)) if h == b) {
             self.held = None;
         }
@@ -138,6 +164,23 @@ impl Input {
 
     pub fn event(&mut self, e: &Event, now: Instant, out: &mut Vec<Press>) {
         match e {
+            Event::KeyDown {
+                keycode: Some(Keycode::Power | Keycode::P),
+                repeat: false,
+                ..
+            } => self.power = Some(now),
+            Event::KeyUp {
+                keycode: Some(Keycode::Power | Keycode::P),
+                ..
+            } => {
+                // Let go before it counted as held: a press.
+                if self.power.take().is_some() {
+                    out.push(Press {
+                        b: Button::Power,
+                        repeat: false,
+                    });
+                }
+            }
             Event::KeyDown {
                 keycode: Some(k),
                 repeat: false,
@@ -170,7 +213,6 @@ impl Input {
                 }
             }
             Event::ControllerAxisMotion { axis, value, .. } => {
-                let v = *value as f32 / 32767.0;
                 let i = match axis {
                     Axis::LeftX => Some(0),
                     Axis::LeftY => Some(1),
@@ -179,8 +221,9 @@ impl Input {
                     _ => None,
                 };
                 if let Some(i) = i {
-                    self.axes[i] = *value;
+                    self.axes[i] = self.dead(*value);
                 }
+                let v = self.dead(*value) as f32 / 32767.0;
                 let trig = |v: f32| v > 0.5;
                 match axis {
                     Axis::TriggerLeft | Axis::TriggerRight => {
@@ -189,14 +232,14 @@ impl Input {
                         } else {
                             Button::R2
                         };
-                        let was = self.down & (1 << b as u16) != 0;
+                        let was = self.down & (1 << b as u32) != 0;
                         if trig(v) && !was {
                             self.down(b, now, out);
                         } else if v < 0.3 && was {
                             self.up(b);
                         }
                     }
-                    Axis::LeftX | Axis::LeftY => {
+                    Axis::LeftX | Axis::LeftY if self.stick_nav => {
                         let (neg, pos, ni, pi) = if *axis == Axis::LeftX {
                             (Button::Left, Button::Right, 2, 3)
                         } else {
@@ -274,7 +317,7 @@ impl Input {
         ];
         let mut buttons = 0;
         for (b, bit) in map {
-            if self.down & (1 << b as u16) != 0 {
+            if self.down & (1 << b as u32) != 0 {
                 buttons |= bit;
             }
         }
@@ -284,8 +327,34 @@ impl Input {
         }
     }
 
+    /// A stick value with the dead zone taken out, rescaled to the full range.
+    fn dead(&self, v: i16) -> i16 {
+        let x = v as f32 / 32767.0;
+        let dz = self.dead_zone.clamp(0.0, 0.9);
+        if x.abs() <= dz {
+            return 0;
+        }
+        let k = (x.abs() - dz) / (1.0 - dz);
+        (k.min(1.0) * 32767.0 * x.signum()) as i16
+    }
+
+    /// Any button or stick away from rest, so the screen doesn't dim mid-game.
+    pub fn active(&self) -> bool {
+        self.down != 0 || self.axes.iter().any(|&a| a != 0)
+    }
+
     /// Repeats for a held D-pad: 380 ms, then every 90 ms, every 60 ms after a second.
+    /// The power key counts as held after 800 ms.
     pub fn tick(&mut self, now: Instant, out: &mut Vec<Press>) {
+        if let Some(t) = self.power {
+            if now - t >= POWER_HOLD {
+                self.power = None;
+                out.push(Press {
+                    b: Button::PowerHold,
+                    repeat: false,
+                });
+            }
+        }
         if let Some((b, t0, last)) = self.held {
             let held = now - t0;
             if held < FIRST {
@@ -303,8 +372,11 @@ impl Input {
         matches!(self.held, Some((_, t0, last)) if last != t0)
     }
 
-    /// How long until the next repeat could fire.
+    /// How long until the next repeat could fire, or the power key count as held.
     pub fn next_wake(&self, now: Instant) -> Option<Duration> {
+        if let Some(t) = self.power {
+            return Some(POWER_HOLD.saturating_sub(now - t));
+        }
         self.held.map(|(_, t0, last)| {
             let held = now - t0;
             if held < FIRST {

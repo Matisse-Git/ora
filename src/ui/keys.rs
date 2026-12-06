@@ -1,11 +1,12 @@
-//! The Wi-Fi password sheet: a frosted sheet with a field and an on-screen keyboard.
+//! The Wi-Fi sheet: a frosted sheet with a field and an on-screen keyboard, for a network's
+//! password, or the name of a hidden network.
 //!
 //! A types, B deletes (on an empty field it closes), X cycles abc, ABC and 123,
 //! Y shows the password, Start joins.
 
 use super::overlay::Overlay;
-use super::settings::NETWORKS;
 use super::App;
+use crate::wifi::{Cmd, Failed};
 use crate::art::Icon;
 use crate::gfx::{black, hex, white, RR, W};
 use crate::input::{Button, Press};
@@ -47,8 +48,19 @@ enum Key {
     Join,
 }
 
+/// What the field is for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Field {
+    /// The password of this network.
+    Password(String),
+    /// The name of a hidden network; its password comes next.
+    Name,
+}
+
 pub struct Keys {
-    net: usize,
+    field: Field,
+    /// The join was seen under way, so a failure now is this join's.
+    under_way: bool,
     text: String,
     /// 0 abc, 1 ABC, 2 123.
     mode: usize,
@@ -102,15 +114,17 @@ impl Keys {
 }
 
 impl App {
-    pub(super) fn keys_open(&mut self, net: usize) {
+    pub(super) fn keys_open(&mut self, field: Field) {
+        let name = field == Field::Name;
         self.overlay_show(Overlay::Keys(Keys {
-            net,
+            field,
+            under_way: false,
             text: String::new(),
             mode: 0,
             // Opens on g.
             row: 1,
             col: 4,
-            show: false,
+            show: name,
             typed_at: None,
             joining: None,
             wrong: false,
@@ -201,7 +215,7 @@ impl App {
                     Key::Delete => {
                         k.text.pop();
                     }
-                    Key::Join if !p.repeat => k.joining = Some(now),
+                    Key::Join if !p.repeat => self.keys_join(),
                     _ => {}
                 }
             }
@@ -217,35 +231,68 @@ impl App {
             }
             Button::X if !p.repeat => k.mode = (k.mode + 1) % 3,
             Button::Y if !p.repeat => k.show = !k.show,
-            Button::Start if !p.repeat => k.joining = Some(now),
+            Button::Start if !p.repeat => self.keys_join(),
             Button::Home if !p.repeat => self.overlay_close(),
             _ => {}
         }
     }
 
-    pub(super) fn keys_update(&mut self) {
+    /// Start or the Join key: a name moves on to its password; a password joins.
+    fn keys_join(&mut self) {
         let now = self.now;
         let Some(k) = self.keys() else {
             return;
         };
-        // Joining takes a moment; eight characters or more counts as right.
-        let mut joined = None;
-        if let Some(t) = k.joining {
-            if now - t > Duration::from_millis(1200) {
-                k.joining = None;
-                if k.text.chars().count() >= 8 {
-                    joined = Some(k.net);
-                } else {
-                    k.wrong = true;
-                }
-                if k.wrong {
+        let text = k.text.clone();
+        match k.field.clone() {
+            Field::Name => {
+                if text.trim().is_empty() {
                     self.bump_x.kick(-900.0);
+                    return;
+                }
+                self.ov = None;
+                self.keys_open(Field::Password(text));
+            }
+            Field::Password(ssid) => {
+                k.joining = Some(now);
+                k.under_way = false;
+                k.wrong = false;
+                let psk = (!text.is_empty()).then_some(text);
+                self.wifi.send(Cmd::Join { ssid, psk });
+            }
+        }
+    }
+
+    pub(super) fn keys_update(&mut self) {
+        let now = self.now;
+        let net = self.net.clone();
+        let Some(k) = self.keys() else {
+            return;
+        };
+        // Joining: wait for the Wi-Fi thread to take it up, then to finish.
+        let mut joined = None;
+        if let (Some(t), Field::Password(ssid)) = (k.joining, &k.field) {
+            if net.joining.as_deref() == Some(ssid) {
+                k.under_way = true;
+            }
+            let failed = net.failed.as_ref().is_some_and(|(s, _)| s == ssid);
+            if net.connected.as_deref() == Some(ssid) {
+                joined = Some(ssid.clone());
+            } else if (k.under_way && net.joining.is_none() && failed)
+                || now - t > Duration::from_secs(40)
+            {
+                let why = net.failed.as_ref().map(|f| f.1.clone());
+                k.joining = None;
+                k.wrong = why != Some(Failed::NoAnswer);
+                self.bump_x.kick(-900.0);
+                if why == Some(Failed::NoAnswer) {
+                    self.toast("The network didn’t answer");
                 }
             }
         }
         if let Some(n) = joined {
             self.overlay_close();
-            self.wifi_joined(n);
+            self.toast(&format!("Connected to {n}"));
             return;
         }
         let Some(k) = self.keys() else {
@@ -275,7 +322,10 @@ impl App {
         let top = SHEET_Y + rise;
         self.sheet(RR::new(-2.0, top, W + 4.0, 1080.0 - SHEET_Y + 80.0, 40.0));
 
-        let name = NETWORKS[k.net].name;
+        let name = match &k.field {
+            Field::Password(ssid) => ssid.as_str(),
+            Field::Name => "Network name",
+        };
         self.icon(Icon::Wifi, X0 + 6.0, top + 44.0 + 6.0, 36.0, white(1.0));
         self.t
             .draw(&mut self.g, name, NAME, X0 + 6.0 + 36.0 + 16.0, top + 44.0, white(1.0));
@@ -386,6 +436,7 @@ impl App {
             }
         }
         self.draw_ring_now();
-        self.hints(&[("START", "Join"), ("B", "Delete"), ("A", "Type")]);
+        let start = if k.field == Field::Name { "Next" } else { "Join" };
+        self.hints(&[("START", start), ("B", "Delete"), ("A", "Type")]);
     }
 }

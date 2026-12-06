@@ -181,6 +181,20 @@ fn core_name(console: &str) -> Option<&'static str> {
     })
 }
 
+/// The emulator's name as its makers write it, for the game sheet.
+pub(super) fn core_title(console: &str) -> &'static str {
+    match core_name(console) {
+        Some("fceumm") => "FCEUmm",
+        Some("genesis_plus_gx") => "Genesis Plus GX",
+        Some("gambatte") => "Gambatte",
+        Some("snes9x") => "Snes9x",
+        Some("pcsx_rearmed") => "PCSX ReARMed",
+        Some("mgba") => "mGBA",
+        Some("mupen64plus_next") => "Mupen64Plus-Next",
+        _ => "None",
+    }
+}
+
 fn set_scale(t: &Texture, smooth: bool) {
     use sdl2::sys::SDL_ScaleMode::*;
     let m = if smooth {
@@ -362,6 +376,22 @@ impl App {
         if back == Screen::Home {
             self.home_enter(false);
         }
+    }
+
+    /// Before sleeping, turning off or restarting: the running game's Resume point, play
+    /// time and battery save are written, and it stops.
+    pub(super) fn play_stop(&mut self) {
+        let Some(g) = self.play.game else {
+            return;
+        };
+        if let Some(r) = &self.play.run {
+            let played = (r.played / 60.0).ceil() as u32;
+            self.state_write(g, "resume");
+            self.m.games[g].minutes += played;
+        }
+        self.run_end();
+        self.play.game = None;
+        self.m.save_data();
     }
 
     /// Stops the core, which writes the battery save.
@@ -914,6 +944,7 @@ impl App {
         game.resume = true;
         game.minutes += played;
         let art = game.art;
+        self.m.save_data();
         self.m.recent.retain(|&x| x != g);
         self.m.recent.insert(0, g);
         let from = self.play.frame.get();

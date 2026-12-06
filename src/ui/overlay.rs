@@ -1,4 +1,5 @@
-//! What opens over a screen: option sheets, the Wi-Fi keyboard and the low battery dialog.
+//! What opens over a screen: option sheets, the Wi-Fi keyboard, and dialogs (low battery,
+//! deleting a game).
 //! The screen behind drops to 40% and the one ring moves onto the sheet.
 
 use super::cards::{tops, Card, Id, Kind, Outcome, CORAL};
@@ -6,8 +7,9 @@ use super::keys::Keys;
 use super::{App, Screen, LR};
 use crate::gfx::{black, hex, white, RR, W};
 use crate::input::{Button, Press};
-use crate::model::{Shelf, Sort};
+use crate::model::Sort;
 use crate::text::{self, Style};
+use crate::wifi::Cmd;
 
 const COL_X: f32 = 346.0;
 const COL_W: f32 = 1228.0;
@@ -35,6 +37,8 @@ pub enum SheetFor {
     Library,
     Game(usize),
     Power,
+    /// The network in `App::net_sheet`.
+    Network,
 }
 
 pub struct Sheet {
@@ -44,9 +48,18 @@ pub struct Sheet {
     pub focus: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AlertFor {
+    Battery,
+    Delete(usize),
+}
+
 pub struct Alert {
+    what: AlertFor,
     focus: usize,
     in_game: bool,
+    /// The game's title, kept: the game is gone while the dialog fades out.
+    title: String,
 }
 
 impl Sheet {
@@ -100,18 +113,15 @@ impl App {
             Sort::Year => 1,
             Sort::Played => 2,
         };
-        let mut cards = vec![
+        let cards = vec![
             Card::choice(Id::Sort, "Sort by", &["Title", "Year", "Most played"], sort),
             Card::switch(Id::FavOnly, "Favorites only", self.m.fav_only),
         ];
-        if let Shelf::Console(_) = shelf {
-            cards.push(Card::link(Id::HideConsole, "Hide from Home", ""));
-        }
         let name = self.m.shelf_name(shelf).to_string();
         self.sheet_open(SheetFor::Library, &name, cards);
     }
 
-    /// Detail More: load state, change disc, core, hide, delete.
+    /// Detail More: load state, the emulator, delete.
     pub(super) fn game_sheet(&mut self, g: usize) {
         let n = self.m.saves_newest(g).len();
         let saves = match n {
@@ -119,19 +129,10 @@ impl App {
             1 => "1 save".to_string(),
             n => format!("{} saves", n),
         };
-        let core = match self.m.consoles[self.m.games[g].console].id {
-            "ps1" => "Beetle PSX",
-            "n64" => "Mupen64Plus",
-            "snes" => "Snes9x",
-            "gba" | "gb" => "mGBA",
-            "genesis" => "Genesis Plus GX",
-            _ => "Mesen",
-        };
+        let core = super::play::core_title(self.m.consoles[self.m.games[g].console].id);
         let cards = vec![
             Card::link(Id::LoadState, "Load state", &saves),
-            Card::link(Id::Disc, "Change disc", "Disc 1"),
-            Card::link(Id::Core, "Core", core),
-            Card::link(Id::HideGame, "Hide game", ""),
+            Card::info(Id::Core, "Emulator", core),
             Card::link(Id::DeleteGame, "Delete game", "").danger(),
         ];
         let title = self.m.games[g].title.clone();
@@ -148,9 +149,57 @@ impl App {
         self.sheet_open(SheetFor::Power, "Power", cards);
     }
 
+    /// A network that is in use: its address, and Forget.
+    pub(super) fn network_sheet(&mut self, ssid: &str) {
+        self.net_sheet = ssid.to_string();
+        let ip = self.net.ip.clone().unwrap_or_default();
+        let cards = vec![
+            Card::info(Id::IpAddress, "IP address", &ip),
+            Card::link(Id::Forget, "Forget this network", "").danger(),
+        ];
+        self.sheet_open(SheetFor::Network, ssid, cards);
+    }
+
+    /// The low battery dialog.
     pub(super) fn alert_open(&mut self) {
         let in_game = matches!(self.screen, Screen::Game | Screen::Quick) && self.play.game.is_some();
-        self.overlay_show(Overlay::Alert(Alert { focus: 0, in_game }));
+        self.overlay_show(Overlay::Alert(Alert {
+            what: AlertFor::Battery,
+            focus: 0,
+            in_game,
+            title: String::new(),
+        }));
+    }
+
+    /// Asks before deleting game `g`. Cancel has the focus.
+    fn alert_delete(&mut self, g: usize) {
+        self.overlay_show(Overlay::Alert(Alert {
+            what: AlertFor::Delete(g),
+            focus: 1,
+            in_game: false,
+            title: self.m.games[g].title.clone(),
+        }));
+    }
+
+    /// Deletes game `g`'s files and rescans; Home shows what's left.
+    fn delete_game(&mut self, g: usize) {
+        let title = self.m.games[g].title.clone();
+        if self.m.games[g].path.is_none() {
+            self.toast("Made-up games can't be deleted");
+            return;
+        }
+        match self.m.delete_files(g) {
+            Ok(()) => {
+                self.library_reload();
+                self.go(Screen::Home);
+                self.home_enter(false);
+                self.toast(&format!("Deleted {title}"));
+            }
+            Err(e) => {
+                eprintln!("ora: can't delete {title}: {e}");
+                self.toast("Couldn't delete it");
+            }
+        }
     }
 
     pub(super) fn overlay_press(&mut self, p: Press) {
@@ -165,10 +214,12 @@ impl App {
                     }
                 }
                 Button::A if !p.repeat => {
-                    let sleep = a.focus == 0;
+                    let (what, first) = (a.what, a.focus == 0);
                     self.overlay_close();
-                    if sleep {
-                        self.sleep();
+                    match what {
+                        AlertFor::Battery if first => self.sleep(),
+                        AlertFor::Delete(g) if first => self.delete_game(g),
+                        _ => {}
                     }
                 }
                 Button::B | Button::Home if !p.repeat => self.overlay_close(),
@@ -222,10 +273,12 @@ impl App {
             Id::Sort => {
                 self.m.sort = [Sort::Title, Sort::Year, Sort::Played][i];
                 self.lib_reload();
+                self.library_conf();
             }
             Id::FavOnly => {
                 self.m.fav_only = on;
                 self.lib_reload();
+                self.library_conf();
             }
             _ => {}
         }
@@ -239,9 +292,24 @@ impl App {
             }
             Id::PowerRestart => {
                 self.overlay_close();
-                self.restart();
+                if cfg!(target_os = "linux") {
+                    self.shut_down(true);
+                } else {
+                    self.restart();
+                }
             }
-            Id::PowerOff => self.quit = true,
+            Id::PowerOff => self.shut_down(false),
+            Id::Forget => {
+                let ssid = self.net_sheet.clone();
+                self.wifi.send(Cmd::Forget(ssid.clone()));
+                self.overlay_close();
+                self.toast(&format!("Forgot {ssid}"));
+            }
+            Id::DeleteGame => {
+                if let SheetFor::Game(g) = what {
+                    self.alert_delete(g);
+                }
+            }
             Id::LoadState => {
                 if let SheetFor::Game(g) = what {
                     if self.m.saves_newest(g).is_empty() {
@@ -251,9 +319,7 @@ impl App {
                     }
                 }
             }
-            Id::Disc => self.toast("This game has one disc"),
-            Id::Core => self.toast("Only one core is installed"),
-            _ => self.toast("That isn’t built yet"),
+            _ => {}
         }
     }
 
@@ -354,28 +420,55 @@ impl App {
         let s = s.moved(0.0, rise);
         self.sheet(s);
         let coral = hex(CORAL, 1.0);
-        self.battery_icon(s.cx() - 40.0, s.y + 56.0, 80.0 / 44.0, 5, coral);
-        let level = self.battery_level();
-        self.t.draw_center(
-            &mut self.g,
-            &format!("Battery {}%", level),
-            text::TITLE_M,
-            s.cx(),
-            s.y + 124.0,
-            white(1.0),
-        );
-        let labels = if a.in_game {
-            ["Save & Sleep", "Keep Playing"]
-        } else {
-            ["Sleep", "Keep Going"]
+        let labels = match a.what {
+            AlertFor::Battery => {
+                self.battery_icon(s.cx() - 40.0, s.y + 56.0, 80.0 / 44.0, 5, coral);
+                let level = self.battery_level();
+                self.t.draw_center(
+                    &mut self.g,
+                    &format!("Battery {}%", level),
+                    text::TITLE_M,
+                    s.cx(),
+                    s.y + 124.0,
+                    white(1.0),
+                );
+                if a.in_game {
+                    ["Save & Sleep", "Keep Playing"]
+                } else {
+                    ["Sleep", "Keep Going"]
+                }
+            }
+            AlertFor::Delete(_) => {
+                self.t.draw_center(
+                    &mut self.g,
+                    "Delete this game?",
+                    text::TITLE_M,
+                    s.cx(),
+                    s.y + 64.0,
+                    white(1.0),
+                );
+                self.t.draw_center(
+                    &mut self.g,
+                    &a.title,
+                    text::LABEL,
+                    s.cx(),
+                    s.y + 136.0,
+                    white(0.72),
+                );
+                ["Delete", "Cancel"]
+            }
         };
+        let danger = matches!(a.what, AlertFor::Delete(_));
         for i in 0..2 {
             let lift = 1.0 + 0.03 * self.lifts.get(60_000 + i as u32);
             let mut r = b[i].moved(0.0, rise).scaled(lift);
             if i == a.focus {
                 r = r.moved(self.bump_x.x, self.bump_y.x);
             }
-            let fg = if i == 0 {
+            let fg = if i == 0 && danger {
+                self.g.fill_rr(r, coral);
+                white(1.0)
+            } else if i == 0 {
                 self.g.fill_rr(r, white(1.0));
                 black(1.0)
             } else {

@@ -82,16 +82,31 @@ Put the card in a PC and open `ORA`. Games go in `games`, one folder per console
   - `first-boot.txt`: making the ORA partition.
   - `sound.txt`: the sound card, the mixer settings that failed, and every control.
   - `input.txt`: the input devices, the loaded modules and what udev knows about each.
+  - `wifi.txt`: Wi-Fi starting: the driver, wlan0 and wpa_supplicant.
 - **The boot log on screen:** in OpenABL's menu, *Boot entries* lists *ora (boot log on
   screen)*, which shows the kernel's messages while it starts.
 - **The picture is upside down or sideways:** add `ora.rotate=90` (or `0`, `180`, `270`) to the
   end of the `options` line in `loader/entries/1-ora.conf` on `ORA-BOOT`.
 
+## What ora keeps on the card
+
+`/ora/system` (the `system` folder on the ORA partition) holds what ora remembers, as text:
+
+- `ora.conf`: the settings.
+- `library.txt`: favorites and play time.
+- `wpa_supplicant.conf`: the Wi-Fi networks joined.
+- `clock`: the time at the last turn off, so the clock isn't reset without Wi-Fi.
+
+## Buttons outside the game
+
+- **Power:** press to sleep (the machine suspends; press again to wake), hold for the Power
+  menu (Sleep, Restart, Turn off). A game pauses in its Quick menu first.
+- **Volume:** changes ora's volume, in games too.
+
 ## Not yet
 
-Wi-Fi, Bluetooth, sleep and suspend, the clock's time zone, N64 games (they need OpenGL), and
-switching between the speakers and headphones: for now both play. The firmware for Wi-Fi,
-Bluetooth and the DSPs is already on the card.
+Bluetooth, box art, N64 games (they need OpenGL), and switching between the speakers and
+headphones: for now both play.
 
 ## Where things are
 

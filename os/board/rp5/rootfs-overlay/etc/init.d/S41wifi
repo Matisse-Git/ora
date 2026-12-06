@@ -1,0 +1,50 @@
+#!/bin/sh
+# Wi-Fi: wpa_supplicant on wlan0 with the networks ora saved (/ora/system/wpa_supplicant.conf),
+# udhcpc for an address once a network is joined, and ntpd for the time. ora drives
+# wpa_supplicant through its control socket and switches the radio with rfkill.
+# What happens is written to /boot/logs/wifi.txt.
+
+CONF=/ora/system/wpa_supplicant.conf
+LOG=/boot/logs/wifi.txt
+
+case "$1" in
+start) ;;
+stop) killall ntpd udhcpc wpa_supplicant 2>/dev/null; exit 0 ;;
+*) exit 0 ;;
+esac
+
+# The card's firmware takes a few seconds to bring wlan0 up; ora doesn't wait for it.
+(
+	echo "Wi-Fi, $(date)"
+	modprobe ath11k_pci 2>&1
+	i=0
+	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 100 ]; do
+		sleep 0.2
+		i=$((i + 1))
+	done
+	if [ ! -e /sys/class/net/wlan0 ]; then
+		echo "No wlan0 after 20 s."
+		exit 0
+	fi
+	echo "wlan0 is there after $((i / 5)) s."
+
+	[ -d /ora/system ] || mkdir -p /ora/system || CONF=/tmp/wpa_supplicant.conf
+	if [ ! -s "$CONF" ]; then
+		printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > "$CONF"
+	fi
+
+	# Turned off in Settings: the radio stays off until ora turns it on.
+	if grep -q '^wifi *= *off' /ora/system/ora.conf 2>/dev/null; then
+		for r in /sys/class/rfkill/rfkill*; do
+			[ "$(cat "$r/type")" = wlan ] && echo 1 > "$r/soft"
+		done
+		echo "Off in Settings."
+	fi
+
+	wpa_supplicant -B -i wlan0 -D nl80211 -c "$CONF" 2>&1 && echo "wpa_supplicant started."
+	# Keeps asking for an address in the background, every 10 s until there is one.
+	udhcpc -i wlan0 -b -A 10 -x hostname:ora >/dev/null 2>&1
+	ntpd -p pool.ntp.org 2>&1
+) > "$LOG" 2>&1 &
+
+exit 0

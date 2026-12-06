@@ -6,6 +6,9 @@
 //! Debug keys: F3 battery saver, F4 a 5% battery, F11 fullscreen. `--empty` starts with an
 //! empty library.
 //!
+//! Settings, favorites and play time are kept in `--data <dir>` (`/ora/system` on the
+//! handheld; next to the games folder with `--games`).
+//!
 //! Games: `--games <dir>` scans `<dir>/<console id>/` (nes, snes, gb, gba, genesis, ps1, n64)
 //! instead of the made-up library, with saves in `--saves <dir>`. Cores come from
 //! `--cores <dir>`, or `--core <file>` runs every game in one core; `--bios <dir>` holds BIOS
@@ -24,9 +27,11 @@ mod input;
 mod model;
 mod platform;
 mod retro;
+mod store;
 mod text;
 mod ui;
 mod vector;
+mod wifi;
 
 use sdl2::event::{Event, WindowEvent};
 use sdl2::keyboard::Keycode;
@@ -63,6 +68,11 @@ fn main() -> Result<(), String> {
     let ora = |sub: &str| device.then(|| PathBuf::from("/ora").join(sub));
     let games = arg("--games").map(PathBuf::from).or_else(|| ora("games"));
     let saves = arg("--saves").map(PathBuf::from).or_else(|| ora("saves"));
+    let data = arg("--data")
+        .map(PathBuf::from)
+        .or_else(|| ora("system"))
+        .or_else(|| games.as_ref().map(|g| g.join("..").join("system")));
+    let conf = store::Conf::load(data.as_deref());
     let emu = ui::Emu {
         cores: arg("--cores")
             .map(PathBuf::from)
@@ -79,7 +89,8 @@ fn main() -> Result<(), String> {
         let saves = saves
             .clone()
             .unwrap_or_else(|| games.join("..").join("saves"));
-        model::Model::scan(games, &saves)
+        let library = data.as_ref().map(|d| d.join("library.txt"));
+        model::Model::scan(games, &saves, library.as_deref())
     } else {
         model::Model::fake()
     };
@@ -135,7 +146,7 @@ fn main() -> Result<(), String> {
 
     let g = gfx::Gfx::new(canvas, rotate);
     let assets = assets::Assets::new(assets_root());
-    let mut app = ui::App::new(g, assets, model, emu, audio);
+    let mut app = ui::App::new(g, assets, model, emu, audio, conf);
     let mut input = input::Input::new(gc);
     let mut events = sdl.event_pump()?;
     let mut presses = Vec::new();
@@ -210,7 +221,11 @@ fn main() -> Result<(), String> {
         for p in presses.drain(..) {
             app.press(p);
         }
+        (input.stick_nav, input.dead_zone) = app.stick_settings();
         app.pad = input.retro_pad();
+        if input.active() {
+            app.activity();
+        }
         let dt = (now - last).as_secs_f32().min(0.05);
         last = now;
         busy = app.update(dt, input.repeating());
@@ -280,8 +295,8 @@ fn main() -> Result<(), String> {
         }
     }
     if device && app.quit {
-        // Turn off, from the Power sheet. ora-session would only start ora again.
-        let _ = std::process::Command::new("/sbin/poweroff").status();
+        // Turn off or restart, from the Power sheet. ora-session would only start ora again.
+        platform::power_off(app.restart);
     }
     Ok(())
 }
@@ -338,6 +353,10 @@ fn parse_button(s: &str) -> Option<input::Button> {
         "Start" => Start,
         "Select" => Select,
         "Home" => Home,
+        "VolumeUp" => VolumeUp,
+        "VolumeDown" => VolumeDown,
+        "Power" => Power,
+        "PowerHold" => PowerHold,
         _ => return None,
     })
 }

@@ -1,13 +1,19 @@
-//! Settings: six tabs in one capsule, each a column of cards. Changes apply at once.
+//! Settings: six tabs in one capsule, each a column of cards. Changes apply at once and
+//! are saved to `ora.conf`.
 
 use super::cards::{self, column_scroll, tops, Card, Id, Kind, Outcome};
+use super::keys::Field;
 use super::{App, From, Screen, EDGE, LR};
 use crate::anim::{Fade, Spring, GLIDE, SNAP};
 use crate::art::Icon;
 use crate::gfx::{black, white, RR, W};
 use crate::input::{Button, Press};
-use crate::model::Model;
+use crate::model::{Model, Sort};
+use crate::platform;
+use crate::store::Conf;
 use crate::text::{self, Style};
+use crate::wifi::{self, Cmd};
+use std::time::{Duration, Instant};
 
 const COL_X: f32 = 340.0;
 const COL_W: f32 = 1240.0;
@@ -26,28 +32,64 @@ const CHIP: Style = Style {
     track: 0.0,
 };
 
-pub struct Network {
-    pub name: &'static str,
-    pub secure: bool,
-}
+const WIFI_TAB: usize = 2;
+/// Networks listed at most.
+const MAX_NETS: usize = 12;
 
-pub const NETWORKS: [Network; 4] = [
-    Network {
-        name: "Lantern 5G",
-        secure: true,
-    },
-    Network {
-        name: "Lantern",
-        secure: true,
-    },
-    Network {
-        name: "Harbor Guest",
-        secure: false,
-    },
-    Network {
-        name: "Kestrel",
-        secure: true,
-    },
+/// Dim screen and Sleep: the choices, and after how long.
+const DIM_OPTS: [&str; 4] = ["1 min", "2 min", "5 min", "Never"];
+const DIM_SECS: [Option<u64>; 4] = [Some(60), Some(120), Some(300), None];
+const SLEEP_OPTS: [&str; 4] = ["2 min", "5 min", "10 min", "Never"];
+const SLEEP_SECS: [Option<u64>; 4] = [Some(120), Some(300), Some(600), None];
+
+/// Time zones, west to east: the city shown, and the zone's name.
+pub const ZONES: [(&str, &str); 46] = [
+    ("Honolulu", "Pacific/Honolulu"),
+    ("Anchorage", "America/Anchorage"),
+    ("Los Angeles", "America/Los_Angeles"),
+    ("Denver", "America/Denver"),
+    ("Phoenix", "America/Phoenix"),
+    ("Chicago", "America/Chicago"),
+    ("Mexico City", "America/Mexico_City"),
+    ("New York", "America/New_York"),
+    ("Halifax", "America/Halifax"),
+    ("São Paulo", "America/Sao_Paulo"),
+    ("Buenos Aires", "America/Argentina/Buenos_Aires"),
+    ("UTC", "Etc/UTC"),
+    ("London", "Europe/London"),
+    ("Dublin", "Europe/Dublin"),
+    ("Lisbon", "Europe/Lisbon"),
+    ("Lagos", "Africa/Lagos"),
+    ("Amsterdam", "Europe/Amsterdam"),
+    ("Brussels", "Europe/Brussels"),
+    ("Paris", "Europe/Paris"),
+    ("Berlin", "Europe/Berlin"),
+    ("Madrid", "Europe/Madrid"),
+    ("Rome", "Europe/Rome"),
+    ("Stockholm", "Europe/Stockholm"),
+    ("Warsaw", "Europe/Warsaw"),
+    ("Athens", "Europe/Athens"),
+    ("Helsinki", "Europe/Helsinki"),
+    ("Cairo", "Africa/Cairo"),
+    ("Johannesburg", "Africa/Johannesburg"),
+    ("Istanbul", "Europe/Istanbul"),
+    ("Moscow", "Europe/Moscow"),
+    ("Dubai", "Asia/Dubai"),
+    ("Karachi", "Asia/Karachi"),
+    ("Delhi", "Asia/Kolkata"),
+    ("Bangkok", "Asia/Bangkok"),
+    ("Jakarta", "Asia/Jakarta"),
+    ("Singapore", "Asia/Singapore"),
+    ("Hong Kong", "Asia/Hong_Kong"),
+    ("Shanghai", "Asia/Shanghai"),
+    ("Taipei", "Asia/Taipei"),
+    ("Perth", "Australia/Perth"),
+    ("Seoul", "Asia/Seoul"),
+    ("Tokyo", "Asia/Tokyo"),
+    ("Adelaide", "Australia/Adelaide"),
+    ("Brisbane", "Australia/Brisbane"),
+    ("Sydney", "Australia/Sydney"),
+    ("Auckland", "Pacific/Auckland"),
 ];
 
 pub struct SettingsState {
@@ -61,79 +103,121 @@ pub struct SettingsState {
     pill_w: Spring,
     pill_snap: bool,
     pub from: From,
-    /// The network ora is on, by index into `NETWORKS`.
-    pub joined: Option<usize>,
+    /// The networks behind `Id::Net(i)`, by name.
+    nets: Vec<String>,
+    /// What the Wi-Fi tab shows, to rebuild it only when that changes.
+    wifi_shown: String,
+    last_scan: Option<Instant>,
+}
+
+fn zone_index(tz: Option<&str>) -> usize {
+    let utc = ZONES.iter().position(|z| z.0 == "UTC").unwrap_or(0);
+    tz.and_then(|t| ZONES.iter().position(|z| z.1 == t))
+        .unwrap_or(utc)
 }
 
 impl SettingsState {
-    pub fn new(m: &Model) -> SettingsState {
-        let games = format!("{} games", m.games.len());
+    pub fn new(m: &Model, conf: &Conf) -> SettingsState {
+        let games = games_text(m.games.len());
+        let card = m
+            .games_dir
+            .as_deref()
+            .map(platform::storage_text)
+            .unwrap_or_default();
+        let cities: Vec<&'static str> = ZONES.iter().map(|z| z.0).collect();
+        let mut system = vec![
+            Card::choice(
+                Id::ConsoleNames,
+                "Console names",
+                &["Americas", "Europe", "Japan"],
+                conf.num("console_names", 0).min(2) as usize,
+            ),
+            Card::pick(
+                Id::TimeZone,
+                "Time zone",
+                &cities,
+                zone_index(conf.get("time_zone")),
+            ),
+            Card::info(
+                Id::Info,
+                "Version",
+                &format!("ora {}", env!("CARGO_PKG_VERSION")),
+            ),
+        ];
+        let kernel = platform::kernel();
+        if !kernel.is_empty() {
+            system.push(Card::info(Id::Info, "Linux", &kernel));
+        }
         let tabs = vec![
             (
                 "Display",
                 vec![
-                    Card::slider(Id::Brightness, "Brightness", 45, Icon::Sun),
-                    Card::new(
-                        Id::Theme,
-                        "Theme",
-                        Kind::Theme {
-                            i: 0,
-                            check: Spring::unit(0.0, SNAP),
-                        },
+                    Card::slider(
+                        Id::Brightness,
+                        "Brightness",
+                        conf.num("brightness", 60).min(100),
+                        Icon::Sun,
                     ),
-                    Card::switch(Id::Warm, "Warm colors at sunset", true),
-                    Card::choice(Id::Dim, "Dim screen", &["1 min", "2 min", "5 min", "Never"], 1),
-                    Card::choice(Id::Sleep, "Sleep", &["2 min", "5 min", "10 min", "Never"], 1),
-                    Card::switch(Id::BatteryPct, "Battery percentage", false),
+                    Card::choice(
+                        Id::Dim,
+                        "Dim screen",
+                        &DIM_OPTS,
+                        conf.num("dim", 1).min(3) as usize,
+                    ),
+                    Card::choice(
+                        Id::Sleep,
+                        "Sleep",
+                        &SLEEP_OPTS,
+                        conf.num("sleep", 1).min(3) as usize,
+                    ),
+                    Card::switch(
+                        Id::BatteryPct,
+                        "Battery percentage",
+                        conf.flag("battery_percent", false),
+                    ),
                 ],
             ),
             (
                 "Sound",
-                vec![
-                    Card::slider(Id::Volume, "Volume", 60, Icon::Volume),
-                    Card::switch(Id::UiSounds, "Interface sounds", true),
-                    Card::switch(Id::Haptics, "Haptics", true),
-                    Card::choice(Id::Output, "Output", &["Automatic", "Speaker", "Headphones"], 0),
-                    Card::link(Id::Bluetooth, "Pair Bluetooth", ""),
-                ],
+                vec![Card::slider(
+                    Id::Volume,
+                    "Volume",
+                    conf.num("volume", 60).min(100),
+                    Icon::Volume,
+                )],
             ),
-            ("Wi-Fi", Vec::new()),
+            (
+                "Wi-Fi",
+                vec![Card::switch(Id::WifiOn, "Wi-Fi", conf.flag("wifi", true))],
+            ),
             (
                 "Controls",
                 vec![
-                    Card::switch(Id::StickFocus, "Stick moves focus", true),
-                    Card::slider(Id::DeadZone, "Stick dead zone", 15, Icon::Settings),
-                    Card::link(Id::ButtonMaps, "Button maps", "Per console"),
-                    Card::link(Id::TestButtons, "Test buttons", ""),
-                ],
-            ),
-            (
-                "Storage",
-                vec![
-                    Card::link(Id::Card, "microSD card", "38 GB free of 128 GB"),
-                    Card::action(Id::Rescan, "Rescan games", &games),
-                    Card::action(Id::BoxArt, "Get box art", "Up to date"),
-                    Card::action(Id::ClearCache, "Clear image cache", "Cleared 212 MB"),
-                ],
-            ),
-            (
-                "System",
-                vec![
-                    Card::choice(
-                        Id::ConsoleNames,
-                        "Console names",
-                        &["Americas", "Europe", "Japan"],
-                        0,
+                    Card::switch(
+                        Id::StickFocus,
+                        "Stick moves focus",
+                        conf.flag("stick_moves_focus", true),
                     ),
-                    Card::link(Id::Language, "Language", "English"),
-                    Card::link(Id::DateTime, "Date and time", "Automatic"),
-                    Card::action(Id::Update, "Software update", "Up to date"),
-                    Card::link(Id::About, "About", "ora 0.1"),
+                    Card::slider(
+                        Id::DeadZone,
+                        "Stick dead zone",
+                        conf.num("dead_zone", 30).min(100),
+                        Icon::Settings,
+                    ),
                 ],
             ),
+            ("Storage", {
+                let mut v = Vec::new();
+                if !card.is_empty() {
+                    v.push(Card::info(Id::Card, "microSD card", &card));
+                }
+                v.push(Card::action(Id::Rescan, "Rescan games", &games));
+                v
+            }),
+            ("System", system),
         ];
         let n = tabs.len();
-        let mut s = SettingsState {
+        SettingsState {
             tabs,
             tab: 0,
             focus: vec![0; n],
@@ -144,30 +228,96 @@ impl SettingsState {
             pill_w: Spring::px(0.0, SNAP),
             pill_snap: true,
             from: From::Home,
-            joined: Some(0),
-        };
-        s.build_wifi(true);
-        s
+            nets: Vec::new(),
+            wifi_shown: String::new(),
+            last_scan: None,
+        }
     }
 
-    /// The Wi-Fi tab: the switch, then the networks while it is on.
-    pub fn build_wifi(&mut self, on: bool) {
+    /// Writes every setting into `conf`.
+    pub fn to_conf(&self, conf: &mut Conf) {
+        conf.set("brightness", self.level(Id::Brightness));
+        conf.set("volume", self.level(Id::Volume));
+        conf.set("dim", self.choice(Id::Dim));
+        conf.set("sleep", self.choice(Id::Sleep));
+        conf.set_flag("battery_percent", self.battery_pct());
+        conf.set_flag("wifi", self.wifi_on());
+        conf.set_flag("stick_moves_focus", self.on(Id::StickFocus));
+        conf.set("dead_zone", self.level(Id::DeadZone));
+        conf.set("console_names", self.choice(Id::ConsoleNames));
+        conf.set("time_zone", self.time_zone());
+    }
+
+    /// The Wi-Fi tab from the Wi-Fi thread's state: the switch, then the networks.
+    /// Rebuilt only when what it shows changes; focus stays on the same network.
+    fn build_wifi(&mut self, st: &wifi::State) {
+        let on = self.wifi_on();
+        let mut list: Vec<&wifi::Net> = st.nets.iter().collect();
+        // The network in use first, then saved ones, then by signal.
+        list.sort_by_key(|n| {
+            (
+                st.connected.as_deref() != Some(&n.ssid),
+                !n.saved,
+                -n.signal,
+            )
+        });
+        list.truncate(MAX_NETS);
+        let shown = format!(
+            "{on} {} {:?} {:?} {}",
+            st.available,
+            st.connected,
+            st.joining,
+            list.iter()
+                .map(|n| format!("{}|{}|{}|{}", n.ssid, n.secure, n.saved, wifi::bars(n.signal)))
+                .collect::<Vec<_>>()
+                .join(";")
+        );
+        if shown == self.wifi_shown {
+            return;
+        }
+        self.wifi_shown = shown;
+        let focused = self.tabs[WIFI_TAB]
+            .1
+            .get(self.focus[WIFI_TAB])
+            .map(|c| c.label.clone());
         let mut v = vec![Card::switch(Id::WifiOn, "Wi-Fi", on)];
+        self.nets.clear();
         if on {
-            for (i, n) in NETWORKS.iter().enumerate() {
+            if !st.available {
+                v.push(Card::info(Id::Info, "Starting Wi-Fi", ""));
+                if let Some(Kind::Info { busy, .. }) = v.last_mut().map(|c| &mut c.kind) {
+                    *busy = true;
+                }
+            } else if list.is_empty() {
+                let mut c = Card::info(Id::Info, "Looking for networks", "");
+                if let Kind::Info { busy, .. } = &mut c.kind {
+                    *busy = true;
+                }
+                v.push(c);
+            }
+            for (i, n) in list.iter().enumerate() {
+                self.nets.push(n.ssid.clone());
                 v.push(Card::new(
                     Id::Net(i as u8),
-                    n.name,
+                    &n.ssid,
                     Kind::Net {
                         secure: n.secure,
-                        joined: self.joined == Some(i),
+                        joined: st.connected.as_deref() == Some(&n.ssid),
+                        saved: n.saved,
+                        joining: st.joining.as_deref() == Some(&n.ssid),
+                        bars: wifi::bars(n.signal),
                     },
                 ));
             }
-            v.push(Card::link(Id::JoinOther, "Join other network", ""));
+            if st.available {
+                v.push(Card::link(Id::JoinOther, "Join other network", ""));
+            }
         }
-        self.tabs[2].1 = v;
-        self.focus[2] = self.focus[2].min(self.tabs[2].1.len() - 1);
+        let f = focused
+            .and_then(|l| v.iter().position(|c| c.label == l))
+            .unwrap_or(self.focus[WIFI_TAB].min(v.len() - 1));
+        self.tabs[WIFI_TAB].1 = v;
+        self.focus[WIFI_TAB] = f;
     }
 
     pub fn find(&self, id: Id) -> Option<&Card> {
@@ -195,12 +345,65 @@ impl SettingsState {
         }
     }
 
+    pub fn choice(&self, id: Id) -> usize {
+        match self.find(id).map(|c| &c.kind) {
+            Some(Kind::Choice { i, .. }) => *i,
+            _ => 0,
+        }
+    }
+
+    fn on(&self, id: Id) -> bool {
+        self.find(id).is_some_and(|c| c.is_on())
+    }
+
     pub fn battery_pct(&self) -> bool {
-        self.find(Id::BatteryPct).is_some_and(|c| c.is_on())
+        self.on(Id::BatteryPct)
     }
 
     pub fn wifi_on(&self) -> bool {
-        self.find(Id::WifiOn).is_some_and(|c| c.is_on())
+        self.on(Id::WifiOn)
+    }
+
+    pub fn stick_nav(&self) -> bool {
+        self.on(Id::StickFocus)
+    }
+
+    /// The stick dead zone, 0 to 0.5 of the stick's reach.
+    pub fn dead_zone(&self) -> f32 {
+        self.level(Id::DeadZone) as f32 / 200.0
+    }
+
+    pub fn dim_after(&self) -> Option<Duration> {
+        DIM_SECS[self.choice(Id::Dim).min(3)].map(Duration::from_secs)
+    }
+
+    pub fn sleep_after(&self) -> Option<Duration> {
+        SLEEP_SECS[self.choice(Id::Sleep).min(3)].map(Duration::from_secs)
+    }
+
+    pub fn time_zone(&self) -> &'static str {
+        match self.find(Id::TimeZone).map(|c| &c.kind) {
+            Some(Kind::Pick { i, .. }) => ZONES[(*i).min(ZONES.len() - 1)].1,
+            _ => "Etc/UTC",
+        }
+    }
+
+    fn set_info(&mut self, id: Id, v: &str) {
+        if let Some(Card {
+            kind: Kind::Info { value, .. },
+            ..
+        }) = self.find_mut(id)
+        {
+            *value = v.to_string();
+        }
+    }
+}
+
+pub fn games_text(n: usize) -> String {
+    match n {
+        0 => "No games".to_string(),
+        1 => "1 game".to_string(),
+        n => format!("{n} games"),
     }
 }
 
@@ -208,6 +411,14 @@ impl App {
     pub(super) fn settings_open(&mut self, from: From) {
         self.settings.from = from;
         self.settings.pill_snap = true;
+        let card = self
+            .m
+            .games_dir
+            .as_deref()
+            .map(platform::storage_text)
+            .unwrap_or_default();
+        self.settings.set_info(Id::Card, &card);
+        self.settings.last_scan = None;
         self.go(Screen::Settings);
         self.settings_scroll(true);
     }
@@ -246,6 +457,7 @@ impl App {
                 s.slide.set(0.0);
                 s.fade = Fade::new(0.0, 180.0, 120.0);
                 s.fade.set(true);
+                s.last_scan = None;
                 self.ring_snap = true;
                 self.settings_scroll(true);
             }
@@ -294,53 +506,103 @@ impl App {
         }
     }
 
-    fn settings_changed(&mut self, id: Id) {
+    /// Puts a changed setting into effect, and saves the settings soon after.
+    pub(super) fn settings_changed(&mut self, id: Id) {
         match id {
-            Id::Theme => {
-                // Only the dark theme is built; the check slides back.
-                if let Some(Card {
-                    kind: Kind::Theme { i, check },
-                    ..
-                }) = self.settings.find_mut(id)
-                {
-                    if *i == 1 {
-                        *i = 0;
-                        check.set(0.0);
-                        self.toast("The light theme isn’t built yet");
-                    }
-                }
-            }
+            Id::Brightness => self.brightness_apply(),
             Id::WifiOn => {
                 let on = self.settings.wifi_on();
-                self.settings.build_wifi(on);
-                self.settings.focus[2] = 0;
+                self.wifi.send(Cmd::Power(on));
+                if on {
+                    self.wifi.send(Cmd::Scan);
+                }
+                self.net = self.wifi.state();
+                self.net.on = on;
+                let st = self.net.clone();
+                self.settings.build_wifi(&st);
                 self.settings_scroll(false);
+            }
+            Id::ConsoleNames => {
+                let r = self.settings.choice(Id::ConsoleNames);
+                self.m.set_region(r);
+            }
+            Id::TimeZone => {
+                platform::set_time_zone(self.settings.time_zone());
+                self.clock = platform::clock();
             }
             _ => {}
         }
+        self.conf_dirty = Some(self.now);
     }
 
     fn settings_activate(&mut self, id: Id) {
         match id {
             Id::Net(i) => {
-                let i = i as usize;
-                if NETWORKS[i].secure {
-                    self.keys_open(i);
+                let Some(ssid) = self.settings.nets.get(i as usize).cloned() else {
+                    return;
+                };
+                let Some(n) = self.net.nets.iter().find(|n| n.ssid == ssid) else {
+                    return;
+                };
+                let no_password = n.saved || !n.secure;
+                if self.net.connected.as_deref() == Some(&ssid) {
+                    self.network_sheet(&ssid);
+                } else if self.net.joining.is_some() {
+                    // One join at a time.
+                } else if no_password {
+                    self.wifi.send(Cmd::Join { ssid, psk: None });
                 } else {
-                    self.wifi_joined(i);
+                    self.keys_open(Field::Password(ssid));
                 }
             }
-            Id::Rescan | Id::BoxArt | Id::ClearCache | Id::Update => {}
-            _ => self.toast("That page isn’t built yet"),
+            Id::JoinOther => self.keys_open(Field::Name),
+            Id::Rescan => {
+                if self.play.game.is_some() {
+                    self.toast("Quit the game to rescan");
+                    return;
+                }
+                let n = self.library_reload();
+                if let Some(Card {
+                    kind: Kind::Action { done, .. },
+                    ..
+                }) = self.settings.find_mut(Id::Rescan)
+                {
+                    *done = games_text(n);
+                }
+            }
+            _ => {}
         }
     }
 
-    /// Marks network `i` as the one ora is on.
-    pub(super) fn wifi_joined(&mut self, i: usize) {
-        self.settings.joined = Some(i);
-        let on = self.settings.wifi_on();
-        self.settings.build_wifi(on);
-        self.toast(&format!("Connected to {}", NETWORKS[i].name));
+    /// Keeps the Wi-Fi tab in step with the Wi-Fi thread, and looks for networks every 10 s
+    /// while it is open.
+    fn settings_wifi(&mut self) {
+        let st = self.net.clone();
+        self.settings.build_wifi(&st);
+        let open = self.settings.tab == WIFI_TAB && self.screen == Screen::Settings;
+        let due = self
+            .settings
+            .last_scan
+            .is_none_or(|t| self.now - t > Duration::from_secs(10));
+        if open && due && self.settings.wifi_on() {
+            self.settings.last_scan = Some(self.now);
+            self.wifi.send(Cmd::Scan);
+        }
+        let n = self.settings.tabs[WIFI_TAB].1.len();
+        let f = &mut self.settings.focus[WIFI_TAB];
+        *f = (*f).min(n.saturating_sub(1));
+    }
+
+    /// Sort and Favorites only, kept with the settings.
+    pub(super) fn library_conf(&mut self) {
+        let sort = match self.m.sort {
+            Sort::Title => "title",
+            Sort::Year => "year",
+            Sort::Played => "played",
+        };
+        self.conf.set("sort", sort);
+        self.conf.set_flag("favorites_only", self.m.fav_only);
+        self.conf_dirty = Some(self.now);
     }
 
     fn settings_rects(&self, target: bool) -> Vec<RR> {
@@ -356,6 +618,7 @@ impl App {
     }
 
     pub(super) fn settings_update(&mut self) {
+        self.settings_wifi();
         self.lifts.focus(None);
         let rects = self.settings_rects(true);
         let f = self.settings.focus[self.settings.tab];

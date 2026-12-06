@@ -42,6 +42,8 @@ These keys are for development only:
 | F3 | Battery saver: solid surfaces on black, no blur |
 | F4 | A 5% battery, which brings up the low battery alert; again to charge |
 | F11 | Fullscreen |
+| - / = | Volume down / up, as the handheld's volume keys |
+| P | The power key: press to sleep, hold for the Power menu |
 
 Pass `--empty` to start with no games, to see the empty library.
 
@@ -61,6 +63,8 @@ cargo run --release -- --games D:\games --core target\release\testcore.dll
 - `--cores <dir>` holds libretro cores named as on the handheld (`snes9x_libretro.dll` and so
   on), and `--core <file>` runs every game in one core.
 - `--bios <dir>` holds BIOS files.
+- `--data <dir>` holds what ora remembers: `ora.conf` (settings) and `library.txt`
+  (favorites and play time). It defaults to a `system` folder beside the games folder.
 
 `tools/testcore` is a tiny libretro core for trying all this without an emulator: any file
 works as its game. The d-pad moves a square, each button lights a bar, A plays a tone, Start
@@ -102,9 +106,14 @@ settle, saves the frame and quits.
     Home's focus ring.
 - **Settings**
   - Display, Sound, Wi-Fi, Controls, Storage and System on L1 / R1, with a sliding tab pill.
-  - Sliders, choices, switches, the theme picker, links and actions with a spinner.
-  - Wi-Fi networks, and the password keyboard: A types, B deletes, X changes case, Y shows the
-    password, Start joins. Eight characters or more join; anything shorter is a wrong password.
+  - Display: brightness, dim screen, sleep, battery percentage. Sound: volume. Controls:
+    whether the stick moves focus, and its dead zone. Storage: the card's free space, rescan.
+    System: console names by region, time zone, versions.
+  - Wi-Fi: networks in range (strongest first, saved ones joined without a password), the
+    password keyboard (A types, B deletes, X changes case, Y shows the password, Start joins),
+    hidden networks by name, and Forget. On Windows the networks are made up: eight characters
+    or more join.
+  - Every setting is saved and comes back at the next start.
 - **Playing**
   - The art grows into the game's frame while the core starts, then the game fades in.
   - Software-rendered libretro cores, with sound paced to the audio queue and the volume
@@ -116,11 +125,17 @@ settle, saves the frame and quits.
   - Quit writes a Resume point and flies the frame back into Home's first Continue card.
   - The made-up library's games play as a stand-in picture.
 - **Sheets**
-  - Library X: sort, favorites only, hide from Home.
-  - Detail More: load state, disc, core, hide and delete.
-  - Power: sleep, restart, turn off.
+  - Library X: sort, favorites only.
+  - Detail More: load state, the emulator, and delete (asks first; a .cue's tracks and an
+    .m3u's discs go too, saves stay).
+  - Power: sleep, restart, turn off. On the handheld these suspend, reboot and power off,
+    after writing the game's Resume point.
 - **Small states**
-  - Low battery alert at 5%, the empty library with Rescan, loading, sleep and toasts.
+  - Low battery alert at 5% (not while charging), the empty library with Rescan, loading,
+    sleep, the volume bar and toasts.
+- **Power and idle**
+  - The power key sleeps, held it opens Power. The screen dims and then sleeps after the
+    times in Settings; a game being played only dims.
 - **Everywhere**
   - The status pill (with the battery percentage when low or turned on), hint bar and toasts.
   - One focus ring that glides between items on the v4 springs.
@@ -135,13 +150,10 @@ A real library gets the same painted art until there is box art.
 
 ## Not yet
 
-- **Interface:** the light theme, the dim and sleep timers, button maps and the button test,
-  and the pages behind Settings links. Hide, delete, change disc and change core only show a
-  toast.
-- **Device:** not yet tried on a real RP5. Wi-Fi, sleep and the time zone aren't set up yet,
-  and sound is untested.
-- **Games:** box art, core options, OpenGL cores (so N64), and switching between speakers and
-  headphones.
+- **Interface:** the light theme, button maps, Bluetooth, and touch.
+- **Device:** Wi-Fi, sleep and sound are built but not yet tried on the RP5.
+- **Games:** box art, core options, multi-disc switching, OpenGL cores (so N64), and switching
+  between speakers and headphones.
 
 ## Art
 
@@ -162,6 +174,9 @@ A real library gets the same painted art until there is box art.
 | `src/anim.rs` | Springs and fades |
 | `src/input.rs` | Buttons from a keyboard or controller, and D-pad repeat |
 | `src/model.rs` | The library: scanned from a folder, or made up |
+| `src/platform.rs` | The machine: battery, brightness, suspend, power, storage, time zone |
+| `src/wifi.rs` | Wi-Fi through wpa_supplicant's control socket, on its own thread |
+| `src/store.rs` | `ora.conf` and `library.txt` |
 | `src/retro.rs` | The libretro frontend: loads a core and runs it a frame at a time |
 | `tools/testcore/` | A tiny libretro core for trying the frontend |
 | `os/` | The Buildroot tree for the RP5 image ([os/README.md](os/README.md)) |

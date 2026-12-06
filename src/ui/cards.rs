@@ -30,39 +30,28 @@ const SEG_OFF: Style = Style {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Id {
     Brightness,
-    Theme,
-    Warm,
     Dim,
     Sleep,
     BatteryPct,
     Volume,
-    UiSounds,
-    Haptics,
-    Output,
-    Bluetooth,
     WifiOn,
+    /// A network in the Wi-Fi tab, by its place in the list.
     Net(u8),
     JoinOther,
+    /// Something only shown: a status, a version.
+    Info,
+    IpAddress,
+    Forget,
     StickFocus,
     DeadZone,
-    ButtonMaps,
-    TestButtons,
     Card,
     Rescan,
-    BoxArt,
-    ClearCache,
     ConsoleNames,
-    Language,
-    DateTime,
-    Update,
-    About,
+    TimeZone,
     Sort,
     FavOnly,
-    HideConsole,
     LoadState,
-    Disc,
     Core,
-    HideGame,
     DeleteGame,
     PowerSleep,
     PowerRestart,
@@ -80,8 +69,10 @@ pub enum Kind {
     },
     /// A flips it: the knob moves on snap, the track turns amber in 120 ms.
     Switch { on: bool, knob: Spring, amber: Fade },
-    /// Dark or Light, as two previews.
-    Theme { i: usize, check: Spring },
+    /// One of a long list, shown on the right; Left and Right step through it.
+    Pick { opts: Vec<&'static str>, i: usize },
+    /// Only shown: the value on the right, or a spinner while `busy`.
+    Info { value: String, busy: bool },
     /// A opens something; the value sits on the right with a chevron.
     Link { value: String },
     /// A runs it: a spinner takes the right edge, then the result.
@@ -90,8 +81,14 @@ pub enum Kind {
         until: Option<Instant>,
         done: String,
     },
-    /// A Wi-Fi network.
-    Net { secure: bool, joined: bool },
+    /// A Wi-Fi network: its signal as 1 to 3 bars.
+    Net {
+        secure: bool,
+        joined: bool,
+        saved: bool,
+        joining: bool,
+        bars: u8,
+    },
 }
 
 pub struct Card {
@@ -164,6 +161,28 @@ impl Card {
         )
     }
 
+    pub fn pick(id: Id, label: &str, opts: &[&'static str], i: usize) -> Card {
+        Card::new(
+            id,
+            label,
+            Kind::Pick {
+                opts: opts.to_vec(),
+                i: i.min(opts.len().saturating_sub(1)),
+            },
+        )
+    }
+
+    pub fn info(id: Id, label: &str, value: &str) -> Card {
+        Card::new(
+            id,
+            label,
+            Kind::Info {
+                value: value.to_string(),
+                busy: false,
+            },
+        )
+    }
+
     pub fn new(id: Id, label: &str, kind: Kind) -> Card {
         Card {
             id,
@@ -182,7 +201,6 @@ impl Card {
         match self.kind {
             Kind::Slider { .. } => 180.0,
             Kind::Choice { .. } => 188.0,
-            Kind::Theme { .. } => 352.0,
             _ => 112.0,
         }
     }
@@ -212,13 +230,12 @@ impl Card {
                 pill.set(*i as f32);
                 Outcome::Changed
             }
-            (Kind::Theme { i, check }, Button::Left | Button::Right) => {
+            (Kind::Pick { opts, i }, Button::Left | Button::Right) => {
                 let n = *i as i32 + dir;
-                if !(0..2).contains(&n) {
+                if n < 0 || n >= opts.len() as i32 {
                     return if p.repeat { Outcome::None } else { Outcome::Bump(p.b) };
                 }
                 *i = n as usize;
-                check.set(*i as f32);
                 Outcome::Changed
             }
             (_, Button::Left | Button::Right) => {
@@ -250,7 +267,7 @@ impl Card {
         match &mut self.kind {
             Kind::Choice { pill, .. } => pill.step(dt),
             Kind::Switch { knob, amber, .. } => knob.step(dt) | amber.step(dt),
-            Kind::Theme { check, .. } => check.step(dt),
+            Kind::Info { busy: true, .. } | Kind::Net { joining: true, .. } => true,
             Kind::Action {
                 result,
                 until,
@@ -282,7 +299,7 @@ impl Card {
     pub fn adjusts(&self) -> bool {
         matches!(
             self.kind,
-            Kind::Slider { .. } | Kind::Choice { .. } | Kind::Theme { .. }
+            Kind::Slider { .. } | Kind::Choice { .. } | Kind::Pick { .. }
         )
     }
 
@@ -291,8 +308,9 @@ impl Card {
         match &self.kind {
             Kind::Switch { on, .. } => Some(if *on { "Turn off" } else { "Turn on" }),
             Kind::Link { .. } => Some("Open"),
+            Kind::Net { joining: true, .. } => None,
             Kind::Net { joined: false, .. } => Some("Join"),
-            Kind::Net { joined: true, .. } => None,
+            Kind::Net { joined: true, .. } => Some("Open"),
             Kind::Action { .. } => Some("Select"),
             _ => None,
         }
@@ -406,26 +424,22 @@ impl App {
                 let k = RR::new(tr.x + 4.0 + 36.0 * knob.x, tr.y + 4.0, 48.0, 48.0, 24.0);
                 self.g.fill_rr(k, mix(white(0.72), white(1.0), e));
             }
-            Kind::Theme { i, check } => {
-                top_label(self);
-                let y = r.y + 88.0;
-                for k in 0..2 {
-                    let pv = RR::new(x + k as f32 * 332.0, y, 300.0, 188.0, 20.0);
-                    self.theme_preview(pv, k == 1);
-                    let name = if k == 0 { "Dark" } else { "Light" };
-                    let (st, col) = if k == *i {
-                        (SEG, white(1.0))
-                    } else {
-                        (SEG_OFF, white(0.72))
-                    };
+            Kind::Pick { opts, i } => {
+                self.t.draw(&mut self.g, &c.label, text::LABEL, x, mid, lc);
+                self.icon(Icon::LeftRight, right - 32.0, r.cy() - 16.0, 32.0, white(0.5));
+                let v = opts.get(*i).copied().unwrap_or("");
+                self.t
+                    .draw_right(&mut self.g, v, text::META, right - 32.0 - 12.0, mid, white(0.72));
+            }
+            Kind::Info { value, busy } => {
+                self.t.draw(&mut self.g, &c.label, text::LABEL, x, mid, lc);
+                if *busy {
+                    let spin = self.secs();
+                    self.spinner(right - 20.0, r.cy(), 20.0, 5.0, spin);
+                } else {
                     self.t
-                        .draw_center(&mut self.g, name, st, pv.cx(), pv.y + pv.h + 12.0, col);
+                        .draw_right(&mut self.g, value, text::META, right, mid, white(0.72));
                 }
-                // The check glides between the previews.
-                let cx = x + check.x * 332.0 + 300.0 - 14.0 - 40.0;
-                let b = RR::new(cx, y + 14.0, 40.0, 40.0, 20.0);
-                self.g.fill_rr(b, white(1.0));
-                self.icon(Icon::Check, b.x + 7.0, b.y + 7.0, 26.0, black(1.0));
             }
             Kind::Link { value } => {
                 self.t.draw(&mut self.g, &c.label, text::LABEL, x, mid, lc);
@@ -449,8 +463,16 @@ impl App {
                         .draw_right(&mut self.g, result, text::META, right, mid, white(0.72));
                 }
             }
-            Kind::Net { secure, joined } => {
-                self.icon(Icon::Wifi, x, r.cy() - 16.0, 32.0, white(1.0));
+            Kind::Net {
+                secure,
+                joined,
+                saved,
+                joining,
+                bars,
+            } => {
+                // Fainter for a weaker signal.
+                let a = [0.4, 0.4, 0.7, 1.0][(*bars).min(3) as usize];
+                self.icon(Icon::Wifi, x, r.cy() - 16.0, 32.0, white(a));
                 self.t
                     .draw(&mut self.g, &c.label, text::LABEL, x + 32.0 + 20.0, mid, lc);
                 let mut rx = right;
@@ -458,36 +480,20 @@ impl App {
                     self.icon(Icon::Lock, rx - 28.0, r.cy() - 14.0, 28.0, white(0.6));
                     rx -= 28.0 + 16.0;
                 }
-                if *joined {
+                if *joining {
+                    let spin = self.secs();
+                    self.spinner(rx - 20.0, r.cy(), 20.0, 5.0, spin);
+                } else if *joined {
                     self.icon(Icon::Check, rx - 28.0, r.cy() - 14.0, 28.0, white(1.0));
                     rx -= 28.0 + 12.0;
                     self.t
                         .draw_right(&mut self.g, "Connected", text::META, rx, mid, white(0.72));
+                } else if *saved {
+                    self.t
+                        .draw_right(&mut self.g, "Saved", text::META, rx, mid, white(0.72));
                 }
             }
         }
-    }
-
-    /// A miniature of Home in the dark or light theme, for the Theme card.
-    fn theme_preview(&mut self, pv: RR, light: bool) {
-        let c = |d: u32, l: u32| hex(if light { l } else { d }, 1.0);
-        self.g.fill_rr(pv, c(0x000000, 0xEDEDEA));
-        if !light {
-            self.g.stroke_rr(pv, -2.0, 0.0, &|_, _| white(0.16));
-        }
-        let at = |dx: f32, dy: f32, w: f32, h: f32, r: f32| RR::new(pv.x + dx, pv.y + dy, w, h, r);
-        self.g
-            .fill_rr(at(24.0, 26.0, 120.0, 14.0, 7.0), c(0xFFFFFF, 0x1A1A1C));
-        self.g
-            .fill_rr(at(24.0, 66.0, 76.0, 57.0, 10.0), c(0x3A3A40, 0xBDBDB9));
-        self.g
-            .fill_rr(at(112.0, 66.0, 76.0, 57.0, 10.0), c(0x2A2A2F, 0xD3D3CF));
-        self.g
-            .fill_rr(at(200.0, 66.0, 76.0, 57.0, 10.0), c(0x2A2A2F, 0xD3D3CF));
-        self.g
-            .fill_rr(at(24.0, 140.0, 44.0, 30.0, 8.0), c(0x222226, 0xDCDCD8));
-        self.g
-            .fill_rr(at(76.0, 140.0, 44.0, 30.0, 8.0), c(0x222226, 0xDCDCD8));
     }
 
     /// The loading spinner: a quarter ring over an 18% track, one turn per 900 ms.

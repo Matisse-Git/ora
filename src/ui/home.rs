@@ -526,16 +526,37 @@ impl App {
         }
     }
 
+    /// Scans the card again, keeping the library's settings, and starts every screen that
+    /// points into it afresh. Returns how many games there are.
+    pub(super) fn library_reload(&mut self) -> usize {
+        let (Some(games), Some(saves)) = (self.m.games_dir.clone(), self.m.saves_dir.clone())
+        else {
+            return self.m.games.len();
+        };
+        self.m.save_data();
+        let mut m = Model::scan(&games, &saves, self.m.data.as_deref());
+        m.set_region(self.settings.choice(super::cards::Id::ConsoleNames));
+        m.sort = self.m.sort;
+        m.fav_only = self.m.fav_only;
+        self.m = m;
+        self.home = HomeState::new();
+        self.lib = super::LibState::new();
+        self.detail = super::DetailState::new();
+        self.home_enter(true);
+        self.m.games.len()
+    }
+
     fn empty_update(&mut self) {
         self.bd_want = Some(DEFAULT_BACKDROP);
         // The scan takes a moment, then the library is there.
         if let Some(t) = self.scan {
             if self.now - t > Duration::from_millis(1800) {
                 self.scan = None;
-                self.m = match (&self.m.games_dir, &self.m.saves_dir) {
-                    (Some(games), Some(saves)) => Model::scan(games, saves),
-                    _ => Model::fake(),
-                };
+                if self.m.games_dir.is_some() {
+                    self.library_reload();
+                } else {
+                    self.m = Model::fake();
+                }
                 let n = self.m.games.len();
                 if n == 0 {
                     self.toast("Still no games");

@@ -1,0 +1,3 @@
+# ora's changes to Buildroot's BusyBox configuration.
+# ntpd sets the clock once Wi-Fi is up (S41wifi).
+CONFIG_NTPD=y

@@ -161,8 +161,9 @@ settle, saves the frame and quits.
 - **Box art**
   - From libretro's thumbnails (no account), matched loosely by name: once online, after
     games arrive, and from Settings › Storage. Saved to `art/<console>/` beside the games
-    folder (`/ora/art` on the handheld), where your own PNGs also work. Continue cards and
-    library tiles take each box's own shape (library tiles stand on their cell's bottom edge);
+    folder (`/ora/art` on the handheld), where your own PNGs also work. Continue cards show
+    the newest save's screenshot, or else the box art; they and library tiles take that
+    picture's own shape (library tiles stand on their cell's bottom edge);
     art far outside that sits whole over a blurred fill of itself.
 - **Gameplay videos**
   - Home plays the focused game's clip, silent and looping, where its art was, fading in

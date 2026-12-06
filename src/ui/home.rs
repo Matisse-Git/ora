@@ -108,13 +108,19 @@ impl App {
         }
     }
 
-    /// A Continue card's width: the height times its box art's shape, so the art fills it
-    /// uncropped. Painted art keeps the standard card.
+    /// A Continue card's width: the height times the shape of what it shows (the newest
+    /// save's screenshot, or else the box art), so that fills it uncropped. Painted art
+    /// keeps the standard card.
     fn card_w(&self, i: usize) -> f32 {
-        let g = self.m.recent[i];
-        match self.m.games[g].aspect {
-            Some(a) if self.m.games[g].art.cover != 0 => (CARD.1 * a).clamp(200.0, 540.0).round(),
-            _ => CARD.0,
+        let game = &self.m.games[self.m.recent[i]];
+        let shape = match (&game.shot, game.aspect) {
+            (Some((_, a)), _) => Some(*a),
+            (None, Some(a)) if game.art.cover != 0 => Some(a),
+            _ => None,
+        };
+        match shape {
+            Some(a) => (CARD.1 * a).clamp(200.0, 540.0).round(),
+            None => CARD.0,
         }
     }
 
@@ -506,7 +512,11 @@ impl App {
                 (self.card_w(i) * (1.0 + LIFT)).round() as u32,
                 (CARD.1 * (1.0 + LIFT)).round() as u32,
             );
-            let f = match self.a.art(art, aw, ah, now) {
+            let tex = match self.m.games[g].shot.clone() {
+                Some((png, _)) => self.a.shot(&png, aw, ah, now),
+                None => self.a.art(art, aw, ah, now),
+            };
+            let f = match tex {
                 Some((tex, f)) => {
                     if f < 1.0 {
                         self.g.fill_rr(r, white(0.08));

@@ -73,6 +73,8 @@ pub struct Game {
     pub art: ArtSpec,
     /// The box art's width over height, once there is box art; tiles take its shape.
     pub aspect: Option<f32>,
+    /// The newest save's screenshot (Resume point or a slot) and its width over height.
+    pub shot: Option<(PathBuf, f32)>,
     pub fav: bool,
     pub resume: bool,
     pub saves: [Option<Save>; SLOTS],
@@ -268,9 +270,20 @@ impl Model {
             }
         }
         let resume = self.save_file(g, "resume").is_some_and(|p| p.exists());
+        let shot = std::iter::once("resume".to_string())
+            .chain((1..=SLOTS).map(|i| format!("state{i}")))
+            .filter_map(|ext| {
+                let png = self.save_file(g, &ext)?.with_extension(format!("{ext}.png"));
+                let t = std::fs::metadata(&png).and_then(|m| m.modified()).ok()?;
+                Some((t, png))
+            })
+            .max_by_key(|(t, _)| *t)
+            .and_then(|(_, png)| Some((png_aspect(&png)?, png)))
+            .map(|(a, png)| (png, a));
         let game = &mut self.games[g];
         game.saves = saves;
         game.resume = resume;
+        game.shot = shot;
     }
 
     /// The real library: `<games>/<console id>/*` by file type, with saves from `saves`.
@@ -314,6 +327,7 @@ impl Model {
                     saves: [None; SLOTS],
                     path: Some(path),
                     aspect: None,
+                    shot: None,
                 });
             }
         }
@@ -390,6 +404,7 @@ impl Model {
                 saves: [None; SLOTS],
                 path: None,
                 aspect: None,
+                shot: None,
             });
         }
         // The first game has a few saves, so Load and the slots have something to show.
@@ -461,6 +476,7 @@ impl Model {
                     saves: [None; SLOTS],
                     path: None,
                     aspect: None,
+                    shot: None,
                 });
             }
         }

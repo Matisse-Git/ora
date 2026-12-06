@@ -1,0 +1,100 @@
+# The quick image: builds only ora and puts it into the last full image, in minutes rather
+# than the hour a full Buildroot build takes. Runs when only ora's own code changes; a push
+# that also changes os/ gets a full build ("RP5 image") instead.
+# The image is attached to the run as "ora-rp5" (ora-rp5.img.xz), like the full build's.
+name: ora quick image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ora.yml"
+      - ".github/scripts/patch-image.sh"
+
+concurrency:
+  group: ora-quick-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  image:
+    # An Arm runner, so ora is built natively for the handheld's CPU.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Leave it to the full build if os/ changed too
+        id: scope
+        run: |
+          before="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = push ] && git cat-file -e "$before" 2>/dev/null &&
+             git diff --name-only "$before" "$GITHUB_SHA" | grep -q '^os/'; then
+            echo "This push changes os/, so the full build makes its image."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install the tools
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-dev squashfs-tools jq
+          command -v cargo || {
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          }
+
+      - name: Restore cargo's cache
+        if: steps.scope.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-arm-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-arm-${{ hashFiles('Cargo.lock') }}-
+            cargo-arm-
+
+      - name: Build ora
+        if: steps.scope.outputs.skip != 'true'
+        run: cargo build --release --locked
+
+      - name: Get the last full image
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow image.yml --branch main \
+            --status success --limit 1 --json databaseId,headSha \
+            -q '.[0] | "\(.databaseId) \(.headSha)"')
+          [ -n "$run" ] || { echo "There's no full image to start from yet" >&2; exit 1; }
+          set -- $run
+          gh run download "$1" --repo "$GITHUB_REPOSITORY" --name ora-rp5 --dir base
+          echo "Started from the full image of $2 (run $1)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Put ora into it
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          bash .github/scripts/patch-image.sh base/ora-rp5.img.xz target/release/ora assets ora-rp5.img.xz
+          echo "ora is from $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.skip != 'true'
+        with:
+          name: ora-rp5
+          path: ora-rp5.img.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

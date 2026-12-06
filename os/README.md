@@ -3,8 +3,15 @@
 This folder is a Buildroot external tree. It builds a microSD card image that boots the RP5
 straight into ora. Android stays on the internal storage, untouched.
 
-GitHub Actions builds the image ("RP5 image" workflow) on every push that changes `os/` or
-ora's code, or by hand from the Actions tab. Each run attaches `ora-rp5` (the file `ora-rp5.img.xz`).
+GitHub Actions makes the image two ways. Each run attaches `ora-rp5` (the file
+`ora-rp5.img.xz`):
+
+- **RP5 image** (`.github/workflows/image.yml`) builds the whole system with Buildroot, on
+  every push that changes `os/`. It keeps Buildroot's output between runs and rebuilds only
+  what changed: a boot script or one emulator takes minutes, the kernel longer. A changed
+  defconfig, or *Build everything from scratch* when started by hand, takes about an hour.
+- **ora quick image** (`.github/workflows/ora.yml`) builds only ora, on every push that
+  changes only ora's code, and puts it into the last full image. It takes a few minutes.
 
 ```powershell
 gh run download --repo Matisse-Git/ora --name ora-rp5

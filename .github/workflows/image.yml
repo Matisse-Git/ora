@@ -1,18 +1,24 @@
 # Builds ora's microSD card image for the Retroid Pocket 5 with Buildroot.
 # The image is attached to the run as "ora-rp5" (ora-rp5.img.xz).
+#
+# Buildroot's output is cached between runs, so a run rebuilds only what changed since the
+# cached one (see .github/scripts/br-clean-changed.sh); a changed defconfig starts over.
+# Pushes that change only ora's code get the quick image (ora.yml) instead.
 name: RP5 image
 
 on:
   workflow_dispatch:
+    inputs:
+      clean:
+        description: "Build everything from scratch, ignoring the cached output"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - "os/**"
-      - "src/**"
-      - "assets/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
       - ".github/workflows/image.yml"
+      - ".github/scripts/br-*.sh"
 
 concurrency:
   group: image-${{ github.ref }}
@@ -46,6 +52,8 @@ jobs:
             build-essential bc cpio file rsync unzip wget python3 xz-utils
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Restore downloads
         uses: actions/cache@v4
@@ -64,6 +72,19 @@ jobs:
       - name: Get Buildroot ${{ env.BUILDROOT_VERSION }}
         run: git clone --depth 1 --branch "$BUILDROOT_VERSION" https://gitlab.com/buildroot.org/buildroot.git "$RUNNER_WORKSPACE/buildroot"
 
+      - name: Restore the last build's output
+        if: ${{ !inputs.clean }}
+        id: output
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.OUT }}
+          key: output-${{ env.BUILDROOT_VERSION }}-${{ hashFiles('os/configs/*') }}-${{ github.sha }}
+          restore-keys: output-${{ env.BUILDROOT_VERSION }}-${{ hashFiles('os/configs/*') }}-
+
+      - name: Clean what changed since then
+        if: steps.output.outputs.cache-matched-key != ''
+        run: bash .github/scripts/br-clean-changed.sh "$OUT"
+
       - name: Configure
         run: make -C "$RUNNER_WORKSPACE/buildroot" O="$OUT" BR2_EXTERNAL="$GITHUB_WORKSPACE/os" ora_rp5_defconfig
 
@@ -81,3 +102,12 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+      - name: Trim the output for the cache
+        run: bash .github/scripts/br-trim-for-cache.sh "$OUT"
+
+      - name: Cache the output
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.OUT }}
+          key: output-${{ env.BUILDROOT_VERSION }}-${{ hashFiles('os/configs/*') }}-${{ github.sha }}

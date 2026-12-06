@@ -104,6 +104,11 @@ jobs:
       - name: Check every core opens
         run: bash .github/scripts/check-cores.sh "$OUT/target"
 
+      - name: Check ffmpeg plays clips the way ora asks
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-user-static ffmpeg
+          bash .github/scripts/check-ffmpeg.sh "$OUT/target"
+
       # Per-package and per-file sizes of the system (Buildroot's size-stats), for the
       # refactor's measurements. Never fails the build.
       - name: Measure sizes
@@ -116,6 +121,9 @@ jobs:
             echo "| What | Bytes |"
             echo "|---|---|"
             for f in rootfs.squashfs Image ora-rp5.img.xz; do echo "| $f | $(stat -c %s "$I/$f") |"; done
+            echo
+            # What size-stats can't see: files removed when the root file system is made.
+            echo "udev hwdb in the image: $("$OUT/host/bin/unsquashfs" -l "$I/rootfs.squashfs" | grep hwdb | sed 's|^squashfs-root||' | paste -sd ' ')"
             echo
             echo "Largest packages (bytes installed):"
             echo

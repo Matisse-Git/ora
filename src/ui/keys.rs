@@ -1,5 +1,5 @@
-//! The Wi-Fi sheet: a frosted sheet with a field and an on-screen keyboard, for a network's
-//! password, or the name of a hidden network.
+//! The keyboard sheet: a frosted sheet with a field and an on-screen keyboard, for a
+//! network's password or the name of a hidden network, and for the ScreenScraper account.
 //!
 //! A types, B deletes (on an empty field it closes), X cycles abc, ABC and 123,
 //! Y shows the password, Start joins.
@@ -55,6 +55,28 @@ pub enum Field {
     Password(String),
     /// The name of a hidden network; its password comes next.
     Name,
+    /// A ScreenScraper username; its password comes next.
+    SsUser,
+    SsPassword(String),
+    /// A ScreenScraper developer id; its password comes next.
+    DevId,
+    DevPassword(String),
+}
+
+impl Field {
+    /// Shown as typed, not as dots.
+    fn plain(&self) -> bool {
+        matches!(self, Field::Name | Field::SsUser | Field::DevId)
+    }
+
+    /// What Start and the big key say.
+    fn go(&self) -> &'static str {
+        match self {
+            Field::Name | Field::SsUser | Field::DevId => "Next",
+            Field::Password(_) => "Join",
+            Field::SsPassword(_) | Field::DevPassword(_) => "Save",
+        }
+    }
 }
 
 pub struct Keys {
@@ -115,11 +137,16 @@ impl Keys {
 
 impl App {
     pub(super) fn keys_open(&mut self, field: Field) {
-        let name = field == Field::Name;
+        self.keys_open_with(field, String::new());
+    }
+
+    /// Opens the keyboard with `text` already in the field.
+    pub(super) fn keys_open_with(&mut self, field: Field, text: String) {
+        let name = field.plain();
         self.overlay_show(Overlay::Keys(Keys {
             field,
             under_way: false,
-            text: String::new(),
+            text,
             mode: 0,
             // Opens on g.
             row: 1,
@@ -253,6 +280,38 @@ impl App {
                 self.ov = None;
                 self.keys_open(Field::Password(text));
             }
+            Field::SsUser => {
+                if text.trim().is_empty() {
+                    self.bump_x.kick(-900.0);
+                    return;
+                }
+                let pass = self.clips_saved().password;
+                self.ov = None;
+                self.keys_open_with(Field::SsPassword(text.trim().to_string()), pass);
+            }
+            Field::DevId => {
+                if text.trim().is_empty() {
+                    self.bump_x.kick(-900.0);
+                    return;
+                }
+                let pass = self.clips_saved().devpassword;
+                self.ov = None;
+                self.keys_open_with(Field::DevPassword(text.trim().to_string()), pass);
+            }
+            Field::SsPassword(user) => {
+                self.overlay_close();
+                self.clips_save(|a| {
+                    a.user = user.clone();
+                    a.password = text.clone();
+                });
+            }
+            Field::DevPassword(id) => {
+                self.overlay_close();
+                self.clips_save(|a| {
+                    a.devid = id.clone();
+                    a.devpassword = text.clone();
+                });
+            }
             Field::Password(ssid) => {
                 k.joining = Some(now);
                 k.under_way = false;
@@ -339,8 +398,15 @@ impl App {
         let name = match &k.field {
             Field::Password(ssid) => ssid.as_str(),
             Field::Name => "Network name",
+            Field::SsUser => "ScreenScraper username",
+            Field::DevId => "Developer id",
+            Field::SsPassword(_) | Field::DevPassword(_) => "Password",
         };
-        self.icon(Icon::Wifi, X0 + 6.0, top + 44.0 + 6.0, 36.0, white(1.0));
+        let icon = match &k.field {
+            Field::Password(_) | Field::Name => Icon::Wifi,
+            _ => Icon::Lock,
+        };
+        self.icon(icon, X0 + 6.0, top + 44.0 + 6.0, 36.0, white(1.0));
         self.t
             .draw(&mut self.g, name, NAME, X0 + 6.0 + 36.0 + 16.0, top + 44.0, white(1.0));
 
@@ -441,16 +507,19 @@ impl App {
                         cy - 20.0,
                         fg,
                     ),
-                    Key::Join => {
-                        self.t
-                            .draw_center(&mut self.g, "Join", KEY_BOLD, rr.cx(), cy - 20.0, fg)
-                    }
+                    Key::Join => self.t.draw_center(
+                        &mut self.g,
+                        k.field.go(),
+                        KEY_BOLD,
+                        rr.cx(),
+                        cy - 20.0,
+                        fg,
+                    ),
                     Key::Space => {}
                 }
             }
         }
         self.draw_ring_now();
-        let start = if k.field == Field::Name { "Next" } else { "Join" };
-        self.hints(&[("START", start), ("B", "Delete"), ("A", "Type")]);
+        self.hints(&[("START", k.field.go()), ("B", "Delete"), ("A", "Type")]);
     }
 }

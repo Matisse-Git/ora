@@ -43,10 +43,10 @@ fn system_id(console: &str) -> Option<u32> {
 
 #[derive(Clone, Default)]
 pub struct Account {
-    devid: String,
-    devpassword: String,
-    user: String,
-    password: String,
+    pub devid: String,
+    pub devpassword: String,
+    pub user: String,
+    pub password: String,
 }
 
 impl Account {
@@ -62,6 +62,24 @@ impl Account {
         };
         let a = parse(&text);
         (!a.devid.is_empty() && !a.devpassword.is_empty()).then_some(a)
+    }
+
+    /// Whatever `<system>/screenscraper.txt` holds, set up or not.
+    pub fn read(system: &Path) -> Account {
+        std::fs::read_to_string(system.join(ACCOUNT_FILE))
+            .map(|t| parse(&t))
+            .unwrap_or_default()
+    }
+
+    /// Writes the account to `<system>/screenscraper.txt`.
+    pub fn save(&self, system: &Path) -> std::io::Result<()> {
+        let _ = std::fs::create_dir_all(system);
+        let head: String = TEMPLATE.lines().filter(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect();
+        let text = format!(
+            "{head}devid={}\ndevpassword={}\nuser={}\npassword={}\n",
+            self.devid, self.devpassword, self.user, self.password
+        );
+        std::fs::write(system.join(ACCOUNT_FILE), text)
     }
 
     fn query(&self) -> String {
@@ -326,6 +344,21 @@ mod tests {
         assert_eq!(a.user, "you");
         assert_eq!(a.password, "");
         assert!(parse(TEMPLATE).devid.is_empty());
+    }
+
+    #[test]
+    fn saves_the_account() {
+        let d = std::env::temp_dir().join("ora-ss-test");
+        let a = Account {
+            devid: "id".into(),
+            devpassword: "dp".into(),
+            user: "me".into(),
+            password: "p#=x".into(),
+        };
+        a.save(&d).unwrap();
+        let b = Account::read(&d);
+        assert_eq!((b.devid, b.devpassword, b.user, b.password), ("id".into(), "dp".into(), "me".into(), "p#=x".into()));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

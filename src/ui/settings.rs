@@ -294,6 +294,8 @@ impl SettingsState {
                 v.push(Card::link(Id::AddGames, "Add games over Wi-Fi", ""));
                 v.push(Card::task(Id::BoxArt, "Box art"));
                 v.push(Card::task(Id::Videos, "Videos"));
+                v.push(Card::link(Id::SsAccount, "ScreenScraper account", ""));
+                v.push(Card::link(Id::SsDev, "Developer id", ""));
                 v.push(Card::action(Id::Rescan, "Rescan games", &games));
                 v
             }),
@@ -561,7 +563,7 @@ impl SettingsState {
         }
     }
 
-    fn set_link(&mut self, id: Id, v: &str) {
+    pub(super) fn set_link(&mut self, id: Id, v: &str) {
         if let Some(Card {
             kind: Kind::Link { value },
             ..
@@ -799,6 +801,8 @@ impl App {
             },
             Id::BoxArt => self.covers_start(true),
             Id::Videos => self.clips_start(true),
+            Id::SsAccount => self.clips_edit(false),
+            Id::SsDev => self.clips_edit(true),
             Id::Rescan => {
                 if self.play.game.is_some() {
                     self.toast("Quit the game to rescan");

@@ -54,6 +54,9 @@ pub enum Id {
     Fan,
     BoxArt,
     Videos,
+    /// The ScreenScraper account and developer id, for videos.
+    SsAccount,
+    SsDev,
     Card,
     Rescan,
     ConsoleNames,

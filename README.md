@@ -170,9 +170,9 @@ settle, saves the frame and quits.
     after 0.7 s. ffmpeg decodes it (no ffmpeg: the art stays).
   - Clips come from ScreenScraper, after box art and from Settings › Storage › Videos, saved
     to `videos/<console>/<game>.mp4` beside the games folder. Your own MP4s also work.
-  - ScreenScraper needs an account: ora writes an empty `system/screenscraper.txt` to fill in
-    with a developer id and password (`devid=`, `devpassword=`, asked for on ScreenScraper's
-    forum) and, for a bigger daily quota, your member login (`user=`, `password=`).
+  - ScreenScraper needs a developer id and password, and (for a bigger daily quota) your
+    member login. Type them in Settings › Storage › Developer id and ScreenScraper account;
+    they are kept in `system/screenscraper.txt`, which can also be edited by hand.
 
 Everything moves on the v4 springs: snap (k 700, c 41), glide (k 600, c 49) and bounce
 (k 900, c 30). Held D-pad repeats after 380 ms, then every 90 ms, then every 60 ms after a

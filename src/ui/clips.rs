@@ -15,6 +15,8 @@ pub struct Clips {
     have: Option<usize>,
     /// Whether `screenscraper.txt` has an account, and when it was last read.
     ready: Option<(bool, std::time::Instant)>,
+    /// When the account cards were last filled in.
+    shown: Option<std::time::Instant>,
 }
 
 impl Clips {
@@ -25,6 +27,7 @@ impl Clips {
             tried: false,
             have: None,
             ready: None,
+            shown: None,
         }
     }
 }
@@ -32,6 +35,44 @@ impl Clips {
 impl App {
     fn clips_account(&self) -> Option<Account> {
         Account::load(&self.m.system_dir()?)
+    }
+
+    /// What `screenscraper.txt` holds now, set up or not.
+    pub(super) fn clips_saved(&self) -> Account {
+        self.m
+            .system_dir()
+            .map(|d| Account::read(&d))
+            .unwrap_or_default()
+    }
+
+    /// Changes the saved account, then fetches if it is now set up.
+    pub(super) fn clips_save(&mut self, change: impl Fn(&mut Account)) {
+        let Some(dir) = self.m.system_dir() else {
+            self.toast("No games folder");
+            return;
+        };
+        let mut a = Account::read(&dir);
+        change(&mut a);
+        if a.save(&dir).is_err() {
+            self.toast("Couldn't save");
+            return;
+        }
+        self.clips.ready = None;
+        self.clips.shown = None;
+        self.toast("Saved");
+        if self.clips_ready() && self.online() {
+            self.clips_start(true);
+        }
+    }
+
+    /// Edits the account (`dev`: the developer id) with the keyboard.
+    pub(super) fn clips_edit(&mut self, dev: bool) {
+        let a = self.clips_saved();
+        if dev {
+            self.keys_open_with(super::keys::Field::DevId, a.devid);
+        } else {
+            self.keys_open_with(super::keys::Field::SsUser, a.user);
+        }
     }
 
     /// Fetches clips for every game without one. `asked`: from Settings, so it also tries
@@ -42,7 +83,7 @@ impl App {
         }
         let Some(account) = self.clips_account() else {
             if asked {
-                self.toast("Add your account to screenscraper.txt");
+                self.toast("Add a developer id first");
             }
             return;
         };
@@ -120,9 +161,16 @@ impl App {
         self.clips.have = None;
     }
 
-    /// The Videos card in Settings › Storage.
+    /// The Videos card in Settings › Storage, and the account cards under it.
     pub(super) fn clips_card(&mut self) {
         let ready = self.clips_ready();
+        if self.clips.shown.is_none_or(|t| self.now - t > std::time::Duration::from_secs(2)) {
+            self.clips.shown = Some(self.now);
+            let a = self.clips_saved();
+            let or_not = |s: &str| if s.is_empty() { "Not set".to_string() } else { s.to_string() };
+            self.settings.set_link(Id::SsAccount, &or_not(&a.user));
+            self.settings.set_link(Id::SsDev, &or_not(&a.devid));
+        }
         let (value, progress, a) = match &self.clips.fetcher {
             Some(f) => {
                 let (done, total, ..) = f.state();

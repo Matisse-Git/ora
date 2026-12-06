@@ -36,6 +36,7 @@ for f in $CHANGED; do
 	case "$f" in
 	os/package/*/*) clean+=("$(cut -d/ -f3 <<<"$f")") ;;
 	os/board/rp5/linux/* | os/board/rp5/dts/*) clean+=(linux) ;;
+	os/board/rp5/busybox.fragment) clean+=(busybox) ;;
 	# The kernel's firmware hook and the cores' make line live here.
 	os/external.mk) clean+=(linux $(ls os/package | grep '^libretro-')) ;;
 	esac

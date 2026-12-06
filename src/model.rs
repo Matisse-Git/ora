@@ -302,7 +302,8 @@ impl Model {
                 .filter(|p| p.is_file())
                 .filter(|p| {
                     p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                        extensions(con.id).contains(&e.to_ascii_lowercase().as_str())
+                        let e = e.to_ascii_lowercase();
+                        spec(con.id).is_some_and(|c| c.exts.contains(&e.as_str()))
                     })
                 })
                 .collect();
@@ -590,83 +591,128 @@ fn listed_files(p: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The consoles ora knows, in Home's order.
-fn consoles() -> Vec<Console> {
-    let look = |form, top, front, accent| ConsoleLook {
+/// Everything ora knows about one console. Adding a console is one entry in `CONSOLES`
+/// (and its games folder in `S20storage`).
+pub struct Spec {
+    /// The games folder's name, and the key in `library.txt`.
+    pub id: &'static str,
+    /// The name in the Americas, Europe and Japan.
+    pub names: [&'static str; 3],
+    pub shape: Shape,
+    pub look: ConsoleLook,
+    /// File types its games come in.
+    pub exts: &'static [&'static str],
+    /// The libretro core's file name (`<core>_libretro.so`) and the name its makers use.
+    pub core: (&'static str, &'static str),
+    /// The libretro-thumbnails repositories with its box art, best first.
+    pub thumbs: &'static [&'static str],
+    /// ScreenScraper's system number.
+    pub screenscraper: u32,
+}
+
+const HOME: Form = Form::Home { round_lid: false };
+
+const fn look(form: Form, top: u32, front: u32, accent: u32) -> ConsoleLook {
+    ConsoleLook {
         form,
         top,
         front,
         accent,
-    };
-    let home = Form::Home { round_lid: false };
-    vec![
-        Console {
-            id: "nes",
-            name: "Nintendo Entertainment System",
-            names: ["Nintendo Entertainment System", "Nintendo Entertainment System", "Famicom"],
-            shape: Shape::Tall,
-            look: look(home, 0xD9D6CF, 0x6E6C69, 0xB8362E),
-        },
-        Console {
-            id: "genesis",
-            name: "Genesis",
-            names: ["Genesis", "Mega Drive", "Mega Drive"],
-            shape: Shape::Tall,
-            look: look(home, 0x2C2C30, 0x1A1A1D, 0xC9302C),
-        },
-        Console {
-            id: "gb",
-            name: "Game Boy",
-            names: ["Game Boy", "Game Boy", "Game Boy"],
-            shape: Shape::Square,
-            look: look(Form::Tall, 0xCFCBC4, 0xCFCBC4, 0x9C2D5A),
-        },
-        Console {
-            id: "snes",
-            name: "Super Nintendo",
-            names: ["Super Nintendo", "Super Nintendo", "Super Famicom"],
-            shape: Shape::Wide,
-            look: look(home, 0xD7D5DC, 0xA9A6B2, 0x6B5BA8),
-        },
-        Console {
-            id: "ps1",
-            name: "PlayStation",
-            names: ["PlayStation", "PlayStation", "PlayStation"],
-            shape: Shape::Square,
-            look: look(Form::Home { round_lid: true }, 0xD3D3CF, 0xA9A9A5, 0x4A6FC9),
-        },
-        Console {
-            id: "n64",
-            name: "Nintendo 64",
-            names: ["Nintendo 64", "Nintendo 64", "Nintendo 64"],
-            shape: Shape::Wide,
-            look: look(home, 0x3A3A40, 0x232327, 0x4A7BD0),
-        },
-        Console {
-            id: "gba",
-            name: "Game Boy Advance",
-            names: ["Game Boy Advance", "Game Boy Advance", "Game Boy Advance"],
-            shape: Shape::Square,
-            look: look(Form::Wide, 0x5B4FA8, 0x4A408C, 0xD8D4F0),
-        },
-    ]
+    }
 }
 
-/// Every console's id, as its games folder is named.
-pub const CONSOLE_IDS: [&str; 7] = ["nes", "genesis", "gb", "snes", "ps1", "n64", "gba"];
+/// The consoles ora knows, in Home's order.
+pub const CONSOLES: [Spec; 7] = [
+    Spec {
+        id: "nes",
+        names: ["Nintendo Entertainment System", "Nintendo Entertainment System", "Famicom"],
+        shape: Shape::Tall,
+        look: look(HOME, 0xD9D6CF, 0x6E6C69, 0xB8362E),
+        exts: &["nes", "fds", "unf", "unif"],
+        core: ("fceumm", "FCEUmm"),
+        thumbs: &["Nintendo_-_Nintendo_Entertainment_System"],
+        screenscraper: 3,
+    },
+    Spec {
+        id: "genesis",
+        names: ["Genesis", "Mega Drive", "Mega Drive"],
+        shape: Shape::Tall,
+        look: look(HOME, 0x2C2C30, 0x1A1A1D, 0xC9302C),
+        exts: &["md", "gen", "smd", "bin"],
+        core: ("genesis_plus_gx", "Genesis Plus GX"),
+        thumbs: &["Sega_-_Mega_Drive_-_Genesis"],
+        screenscraper: 1,
+    },
+    Spec {
+        id: "gb",
+        names: ["Game Boy", "Game Boy", "Game Boy"],
+        shape: Shape::Square,
+        look: look(Form::Tall, 0xCFCBC4, 0xCFCBC4, 0x9C2D5A),
+        exts: &["gb", "gbc"],
+        core: ("gambatte", "Gambatte"),
+        // Game Boy Color games share the folder, so both collections are searched.
+        thumbs: &["Nintendo_-_Game_Boy", "Nintendo_-_Game_Boy_Color"],
+        screenscraper: 9,
+    },
+    Spec {
+        id: "snes",
+        names: ["Super Nintendo", "Super Nintendo", "Super Famicom"],
+        shape: Shape::Wide,
+        look: look(HOME, 0xD7D5DC, 0xA9A6B2, 0x6B5BA8),
+        exts: &["sfc", "smc"],
+        core: ("snes9x", "Snes9x"),
+        thumbs: &["Nintendo_-_Super_Nintendo_Entertainment_System"],
+        screenscraper: 4,
+    },
+    Spec {
+        id: "ps1",
+        names: ["PlayStation", "PlayStation", "PlayStation"],
+        shape: Shape::Square,
+        look: look(Form::Home { round_lid: true }, 0xD3D3CF, 0xA9A9A5, 0x4A6FC9),
+        exts: &["cue", "chd", "pbp", "m3u"],
+        core: ("pcsx_rearmed", "PCSX ReARMed"),
+        thumbs: &["Sony_-_PlayStation"],
+        screenscraper: 57,
+    },
+    Spec {
+        id: "n64",
+        names: ["Nintendo 64", "Nintendo 64", "Nintendo 64"],
+        shape: Shape::Wide,
+        look: look(HOME, 0x3A3A40, 0x232327, 0x4A7BD0),
+        exts: &["n64", "z64", "v64"],
+        // Not in the image yet: it needs OpenGL, which ora's frontend doesn't offer.
+        core: ("mupen64plus_next", "Mupen64Plus-Next"),
+        thumbs: &["Nintendo_-_Nintendo_64"],
+        screenscraper: 14,
+    },
+    Spec {
+        id: "gba",
+        names: ["Game Boy Advance", "Game Boy Advance", "Game Boy Advance"],
+        shape: Shape::Square,
+        look: look(Form::Wide, 0x5B4FA8, 0x4A408C, 0xD8D4F0),
+        exts: &["gba"],
+        core: ("mgba", "mGBA"),
+        thumbs: &["Nintendo_-_Game_Boy_Advance"],
+        screenscraper: 12,
+    },
+];
 
-/// File types each console's games come in.
-pub fn extensions(console: &str) -> &'static [&'static str] {
-    match console {
-        "nes" => &["nes", "fds", "unf", "unif"],
-        "genesis" => &["md", "gen", "smd", "bin"],
-        "gb" => &["gb", "gbc"],
-        "snes" => &["sfc", "smc"],
-        "ps1" => &["cue", "chd", "pbp", "m3u"],
-        "n64" => &["n64", "z64", "v64"],
-        "gba" => &["gba"],
-        _ => &[],
-    }
+/// The console with games folder `id`.
+pub fn spec(id: &str) -> Option<&'static Spec> {
+    CONSOLES.iter().find(|c| c.id == id)
+}
+
+fn consoles() -> Vec<Console> {
+    CONSOLES
+        .iter()
+        .map(|c| Console {
+            id: c.id,
+            name: c.names[0],
+            names: c.names,
+            shape: c.shape,
+            look: c.look,
+        })
+        .collect()
 }
 
 /// "Starfall Courier (USA) (Rev 1) [!]" becomes "Starfall Courier".
@@ -863,5 +909,25 @@ impl Rng {
                 a, n, p
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn console_table_is_whole() {
+        for (i, c) in CONSOLES.iter().enumerate() {
+            assert!(CONSOLES[..i].iter().all(|d| d.id != c.id), "{} twice", c.id);
+            assert!(!c.exts.is_empty() && !c.thumbs.is_empty(), "{} lacks files or art", c.id);
+            assert!(c.names.contains(&c.names[0]));
+            // No two consoles claim the same file type, or a game would land in both.
+            for d in &CONSOLES[..i] {
+                assert!(c.exts.iter().all(|e| !d.exts.contains(e)), "{} and {}", c.id, d.id);
+            }
+        }
+        assert_eq!(spec("ps1").map(|c| c.core.0), Some("pcsx_rearmed"));
+        assert!(spec("gbc").is_none());
     }
 }

@@ -47,9 +47,9 @@ pub fn kind_of(p: &Path, dir: bool) -> Kind {
         "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" => Kind::Picture,
         "mp4" | "mkv" | "webm" | "avi" | "mov" | "m4v" => Kind::Video,
         "txt" | "conf" | "cfg" | "ini" | "log" | "md" | "json" | "xml" | "nfo" => Kind::Text,
-        _ if crate::model::CONSOLE_IDS
+        _ if crate::model::CONSOLES
             .iter()
-            .any(|c| crate::model::extensions(c).contains(&e.as_str())) =>
+            .any(|c| c.exts.contains(&e.as_str())) =>
         {
             Kind::Game
         }

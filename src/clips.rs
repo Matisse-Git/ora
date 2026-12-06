@@ -26,21 +26,6 @@ devpassword=\n\
 user=\n\
 password=\n";
 
-/// ScreenScraper's system number for a console id.
-fn system_id(console: &str) -> Option<u32> {
-    Some(match console {
-        "genesis" => 1,
-        "nes" => 3,
-        "snes" => 4,
-        "gb" => 9,
-        "gbc" => 10,
-        "gba" => 12,
-        "n64" => 14,
-        "ps1" => 57,
-        _ => return None,
-    })
-}
-
 #[derive(Clone, Default)]
 pub struct Account {
     pub devid: String,
@@ -163,7 +148,8 @@ fn run(account: &Account, wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>)
     consoles.dedup();
     'all: for console in consoles {
         let games: Vec<&Wanted> = wanted.iter().filter(|w| w.console == console).collect();
-        let (Some(dir), Some(sys)) = (games[0].dest.parent(), system_id(console)) else {
+        let sys = crate::model::spec(console).map(|c| c.screenscraper);
+        let (Some(dir), Some(sys)) = (games[0].dest.parent(), sys) else {
             set(&|p| p.done += games.len());
             continue;
         };

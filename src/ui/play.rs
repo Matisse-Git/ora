@@ -167,32 +167,9 @@ impl Run {
     }
 }
 
-/// The libretro core for each console.
-fn core_name(console: &str) -> Option<&'static str> {
-    Some(match console {
-        "nes" => "fceumm",
-        "genesis" => "genesis_plus_gx",
-        "gb" => "gambatte",
-        "snes" => "snes9x",
-        "ps1" => "pcsx_rearmed",
-        "gba" => "mgba",
-        "n64" => "mupen64plus_next",
-        _ => return None,
-    })
-}
-
 /// The emulator's name as its makers write it, for the game sheet.
 pub(super) fn core_title(console: &str) -> &'static str {
-    match core_name(console) {
-        Some("fceumm") => "FCEUmm",
-        Some("genesis_plus_gx") => "Genesis Plus GX",
-        Some("gambatte") => "Gambatte",
-        Some("snes9x") => "Snes9x",
-        Some("pcsx_rearmed") => "PCSX ReARMed",
-        Some("mgba") => "mGBA",
-        Some("mupen64plus_next") => "Mupen64Plus-Next",
-        _ => "None",
-    }
+    crate::model::spec(console).map_or("None", |c| c.core.1)
 }
 
 fn set_scale(t: &Texture, smooth: bool) {
@@ -408,7 +385,8 @@ impl App {
             return Ok(f.clone());
         }
         let ext = if cfg!(windows) { "dll" } else { "so" };
-        core_name(con.id)
+        crate::model::spec(con.id)
+            .map(|c| c.core.0)
             .zip(self.emu.cores.as_ref())
             .map(|(n, dir)| dir.join(format!("{n}_libretro.{ext}")))
             .filter(|p| p.exists())

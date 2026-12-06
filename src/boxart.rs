@@ -17,21 +17,6 @@ const API: &str = "https://api.github.com/repos/libretro-thumbnails";
 const RAW: &str = "https://raw.githubusercontent.com/libretro-thumbnails";
 const INDEX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 
-/// The thumbnail repositories for a console id: where its games' pictures are.
-fn repos(console: &str) -> &'static [&'static str] {
-    match console {
-        "nes" => &["Nintendo_-_Nintendo_Entertainment_System"],
-        "snes" => &["Nintendo_-_Super_Nintendo_Entertainment_System"],
-        "n64" => &["Nintendo_-_Nintendo_64"],
-        "gb" => &["Nintendo_-_Game_Boy", "Nintendo_-_Game_Boy_Color"],
-        "gbc" => &["Nintendo_-_Game_Boy_Color", "Nintendo_-_Game_Boy"],
-        "gba" => &["Nintendo_-_Game_Boy_Advance"],
-        "genesis" => &["Sega_-_Mega_Drive_-_Genesis"],
-        "ps1" => &["Sony_-_PlayStation"],
-        _ => &[],
-    }
-}
-
 /// A game that has no box art yet.
 pub struct Wanted {
     pub console: &'static str,
@@ -98,7 +83,8 @@ fn run(wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>) {
                 .map(str::to_string)
                 .collect()
         };
-        let indexes: Vec<(&str, Vec<String>)> = repos(console)
+        let repos = crate::model::spec(console).map_or(&[][..], |c| c.thumbs);
+        let indexes: Vec<(&str, Vec<String>)> = repos
             .iter()
             .filter_map(|r| match index(&dir, r) {
                 Ok(names) => Some((*r, names)),

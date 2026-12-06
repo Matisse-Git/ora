@@ -20,6 +20,7 @@ use crate::model::Model;
 use crate::platform;
 use crate::text::{self, Text};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub use detail::DetailState;
@@ -36,7 +37,7 @@ pub enum Screen {
     Library,
     Detail,
     Settings,
-    /// A running game. For now a stand-in: its art, full screen.
+    /// A running game.
     Game,
     /// The quick menu over a paused game.
     Quick,
@@ -145,6 +146,20 @@ pub struct App {
     clock: String,
     battery: u8,
     last_poll: Instant,
+    /// Where the emulators are.
+    emu: Emu,
+    audio: Option<sdl2::AudioSubsystem>,
+    /// The buttons held, for the running game.
+    pub pad: crate::retro::Pad,
+}
+
+/// Where ora finds libretro cores and the BIOS files they need.
+pub struct Emu {
+    /// The folder of cores (`<name>_libretro.so`, or `.dll` on Windows).
+    pub cores: Option<PathBuf>,
+    /// One core for every game, to try a core by hand.
+    pub force: Option<PathBuf>,
+    pub system: PathBuf,
 }
 
 pub const HINT_H: f32 = 64.0;
@@ -152,9 +167,8 @@ pub const EDGE: f32 = 96.0;
 pub const LR: &str = "LR";
 
 impl App {
-    pub fn new(g: Gfx, a: Assets, empty: bool) -> App {
+    pub fn new(g: Gfx, a: Assets, m: Model, emu: Emu, audio: Option<sdl2::AudioSubsystem>) -> App {
         let now = Instant::now();
-        let m = if empty { Model::empty() } else { Model::fake() };
         let first = m
             .recent
             .first()
@@ -208,6 +222,9 @@ impl App {
             clock: platform::clock(),
             battery: platform::battery(),
             last_poll: now,
+            emu,
+            audio,
+            pad: Default::default(),
         };
         app.home_enter(true);
         app.splash_start();
@@ -635,7 +652,13 @@ impl App {
         self.g
             .fill_rr(RR::new(x, cy - 20.0, w, 40.0, 20.0), white(0.88));
         if label == LR {
-            self.icon(Icon::LeftRight, x + w / 2.0 - 20.0, cy - 20.0, 40.0, black(1.0));
+            self.icon(
+                Icon::LeftRight,
+                x + w / 2.0 - 20.0,
+                cy - 20.0,
+                40.0,
+                black(1.0),
+            );
         } else {
             self.t.draw_center(
                 &mut self.g,
@@ -734,11 +757,19 @@ impl App {
             s(1.25),
             &|_, _| c,
         );
-        self.g
-            .fill_rr(RR::new(bx + s(40.5), by + s(8.0), s(2.5), s(8.0), s(1.25)), c);
+        self.g.fill_rr(
+            RR::new(bx + s(40.5), by + s(8.0), s(2.5), s(8.0), s(1.25)),
+            c,
+        );
         let fill = (level as f32 * 0.305).max(3.0);
         self.g.fill_rr(
-            RR::new(bx + s(5.0), by + s(5.0), s(fill), s(14.0), s(3.5).min(s(fill) / 2.0)),
+            RR::new(
+                bx + s(5.0),
+                by + s(5.0),
+                s(fill),
+                s(14.0),
+                s(3.5).min(s(fill) / 2.0),
+            ),
             c,
         );
     }
@@ -753,7 +784,11 @@ impl App {
             self.toast_pill(&prev, 1.0 - e, 0.0);
         }
         if e > 0.0 {
-            let drop = if self.toast_prev.is_some() { 0.0 } else { 12.0 * (1.0 - e) };
+            let drop = if self.toast_prev.is_some() {
+                0.0
+            } else {
+                12.0 * (1.0 - e)
+            };
             self.toast_pill(&msg, e, drop);
         }
     }

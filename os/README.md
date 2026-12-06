@@ -3,8 +3,8 @@
 This folder is a Buildroot external tree. It builds a microSD card image that boots the RP5
 straight into ora. Android stays on the internal storage, untouched.
 
-GitHub Actions builds the image ("RP5 image" workflow) on every push to `os/`, or by hand from
-the Actions tab. Each run attaches `ora-rp5` (the file `ora-rp5.img.xz`).
+GitHub Actions builds the image ("RP5 image" workflow) on every push that changes `os/` or
+ora's code, or by hand from the Actions tab. Each run attaches `ora-rp5` (the file `ora-rp5.img.xz`).
 
 ```powershell
 gh run download --repo Matisse-Git/ora --name ora-rp5
@@ -48,12 +48,32 @@ yourself, following OpenABL's own steps.
 
 The first boot takes a few extra seconds to make the ORA partition.
 
+## Games
+
+Put the card in a PC and open `ORA`. Games go in `games`, one folder per console:
+
+| Folder | Console | Files | Emulator |
+|---|---|---|---|
+| `nes` | NES | `.nes` `.fds` `.unf` | FCEUmm |
+| `snes` | Super Nintendo | `.sfc` `.smc` | Snes9x |
+| `gb` | Game Boy and Color | `.gb` `.gbc` | Gambatte |
+| `gba` | Game Boy Advance | `.gba` | mGBA |
+| `genesis` | Genesis | `.md` `.gen` `.smd` `.bin` | Genesis Plus GX |
+| `ps1` | PlayStation | `.cue` `.chd` `.pbp` `.m3u` | PCSX ReARMed |
+| `n64` | Nintendo 64 | `.n64` `.z64` `.v64` | not yet |
+
+- PlayStation games run without a BIOS, but run better with one: put `scph5501.bin` (or
+  another PlayStation BIOS you own) in `bios`.
+- Saves land in `saves/<console>/`: `.srm` is the battery save, `.state1` to `.state8` the
+  save slots, and `.resume` where Quit left off. Each state has a `.png` screenshot beside it.
+
 ## When something is wrong
 
 - **Logs:** put the card in a PC and open `ORA-BOOT`. In the `logs` folder:
   - `dmesg.txt`: the kernel's log, about 20 s after boot.
   - `ora.txt`: what ora printed.
   - `first-boot.txt`: making the ORA partition.
+  - `sound.txt`: the sound card, the mixer settings that failed, and every control.
 - **The boot log on screen:** in OpenABL's menu, *Boot entries* lists *ora (boot log on
   screen)*, which shows the kernel's messages while it starts.
 - **The picture is upside down or sideways:** add `ora.rotate=90` (or `0`, `180`, `270`) to the
@@ -61,8 +81,9 @@ The first boot takes a few extra seconds to make the ORA partition.
 
 ## Not yet
 
-Wi-Fi, Bluetooth, sound, sleep and suspend, the clock's time zone, and games (libretro comes
-next). The firmware for Wi-Fi, Bluetooth and the DSPs is already on the card.
+Wi-Fi, Bluetooth, sleep and suspend, the clock's time zone, N64 games (they need OpenGL), and
+switching between the speakers and headphones: for now both play. The firmware for Wi-Fi,
+Bluetooth and the DSPs is already on the card.
 
 ## Where things are
 
@@ -72,10 +93,11 @@ next). The firmware for Wi-Fi, Bluetooth and the DSPs is already on the card.
 | `board/rp5/linux/` | ROCKNIX's SM8250 kernel config and patches, and ora's config fragment |
 | `board/rp5/dts/` | The RP5 devicetrees, from ROCKNIX |
 | `board/rp5/boot/` | The boot entries |
-| `board/rp5/rootfs-overlay/` | `inittab`, the init scripts and `ora-session` |
+| `board/rp5/rootfs-overlay/` | `inittab`, the init scripts (storage, DSPs, sound), `asound.conf` and `ora-session` |
 | `board/rp5/post-build.sh` | Picks the firmware out of linux-firmware |
 | `board/rp5/post-image.sh`, `genimage.cfg` | The boot partition and the card image |
 | `package/ora/` | Builds ora from this repository |
+| `package/libretro-*/` | The emulators, pinned to the commits ROCKNIX builds |
 
 The kernel pieces come from [ROCKNIX](https://github.com/ROCKNIX/distribution) at commit
 `c0ab3dc` (GPL-2.0). The `1-`, `2-` and `3-` prefixes on the patches keep ROCKNIX's order:

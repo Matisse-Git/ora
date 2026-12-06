@@ -1,0 +1,10 @@
+[package]
+name = "testcore"
+version = "0.1.0"
+edition = "2021"
+description = "A tiny libretro core for trying ora's frontend"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]

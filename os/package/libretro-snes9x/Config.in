@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_SNES9X
+	bool "libretro-snes9x"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  The Snes9x (Super Nintendo) core for ora, from libretro's snes9x.
+
+comment "libretro-snes9x needs a toolchain with C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

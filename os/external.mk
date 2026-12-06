@@ -1,3 +1,7 @@
+# How the libretro cores' own makefiles are run: with the cross compiler and flags in the
+# environment (so their CFLAGS += still apply), and the compiler as the linker.
+ORA_LIBRETRO_MAKE = $(TARGET_MAKE_ENV) $(TARGET_CONFIGURE_OPTS) LD="$(TARGET_CC)" $(MAKE)
+
 include $(sort $(wildcard $(BR2_EXTERNAL_ORA_PATH)/package/*/*.mk))
 
 # The GPU's firmware is built into the kernel (CONFIG_EXTRA_FIRMWARE in

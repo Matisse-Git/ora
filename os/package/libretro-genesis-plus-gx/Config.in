@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_GENESIS_PLUS_GX
+	bool "libretro-genesis-plus-gx"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  The Genesis Plus GX (Genesis) core for ora, from libretro's Genesis-Plus-GX.
+
+comment "libretro-genesis-plus-gx needs a toolchain with C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

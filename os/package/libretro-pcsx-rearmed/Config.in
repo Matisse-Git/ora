@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_PCSX_REARMED
+	bool "libretro-pcsx-rearmed"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  The PCSX ReARMed (PlayStation) core for ora, from libretro's pcsx_rearmed.
+
+comment "libretro-pcsx-rearmed needs a toolchain with C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

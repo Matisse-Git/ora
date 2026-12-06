@@ -1,18 +1,22 @@
 //! A game, and the quick menu over it.
 //!
-//! There is no emulator yet, so a "running game" is a stand-in: the game's art, full
-//! screen. Everything around it is real: the launch, the loading spinner, the quick menu,
-//! save slots and quitting back into Home's first card.
+//! A game with a file runs in a libretro core (`crate::retro`). The made-up library's games
+//! have no file and run as a stand-in: their art, full screen.
 
+use super::cards::{Id, AMBER, CORAL};
+use super::LR;
 use super::{App, From, Screen};
 use crate::anim::{Fade, RectSpring, Spring, BOUNCE, GLIDE};
 use crate::art::{ArtSpec, Icon};
 use crate::gfx::{black, hex, white, RR, W};
 use crate::input::{Button, Press};
 use crate::model::{self, Save, SLOTS};
+use crate::retro::{self, Core, Dirs, Pixels};
 use crate::text::{self, Style};
-use super::cards::{Id, AMBER, CORAL};
-use super::LR;
+use sdl2::audio::{AudioQueue, AudioSpecDesired};
+use sdl2::pixels::PixelFormatEnum;
+use sdl2::render::{BlendMode, Texture};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const QX: f32 = 1072.0;
@@ -40,6 +44,9 @@ const SCREEN: usize = 5;
 const SETTINGS: usize = 6;
 const QUIT: usize = 7;
 const MODES: [&str; 3] = ["Pixel perfect", "Fit", "Fill"];
+/// The quick menu shows the game inside this, left of the tiles.
+const MENU_W: f32 = 928.0;
+const MENU_H: f32 = 696.0;
 
 const SHOT: (f32, f32) = (408.0, 306.0);
 const SLOT_X: f32 = 96.0;
@@ -113,6 +120,75 @@ pub struct PlayState {
     slots_vis: Fade,
     /// The frame flying into Home's first card after Quit.
     fly: Option<(ArtSpec, RectSpring)>,
+    /// Load the Resume point once the core starts.
+    resume: bool,
+    /// The emulator, once it has started.
+    run: Option<Run>,
+    /// The picture's display aspect and height in the core's pixels, for sizing the frame.
+    aspect: f32,
+    src_h: u32,
+}
+
+/// A game running in a core.
+struct Run {
+    core: Core,
+    queue: Option<AudioQueue<i16>>,
+    /// The core's picture, at its own size.
+    raw: Option<(Texture, u32, u32, Pixels)>,
+    /// The picture scaled up by a whole number, then smoothly to the screen ("sharp bilinear").
+    sharp: Option<(Texture, u32, u32)>,
+    sharp_stale: bool,
+    sound: Vec<i16>,
+    /// Frames owed to the core, from elapsed time.
+    acc: f64,
+    last: Instant,
+    /// Seconds played.
+    played: f64,
+}
+
+impl Run {
+    /// Frees the textures. Not in Drop: the renderer may be gone by then.
+    fn free(&mut self) {
+        for t in [self.raw.take().map(|r| r.0), self.sharp.take().map(|r| r.0)]
+            .into_iter()
+            .flatten()
+        {
+            unsafe { t.destroy() };
+        }
+    }
+
+    /// The texture to draw for screen mode `mode`.
+    fn texture(&self, mode: usize) -> Option<&Texture> {
+        match (&self.sharp, &self.raw) {
+            (Some((t, ..)), _) if mode != 0 && !self.sharp_stale => Some(t),
+            (_, Some((t, ..))) => Some(t),
+            _ => None,
+        }
+    }
+}
+
+/// The libretro core for each console.
+fn core_name(console: &str) -> Option<&'static str> {
+    Some(match console {
+        "nes" => "fceumm",
+        "genesis" => "genesis_plus_gx",
+        "gb" => "gambatte",
+        "snes" => "snes9x",
+        "ps1" => "pcsx_rearmed",
+        "gba" => "mgba",
+        "n64" => "mupen64plus_next",
+        _ => return None,
+    })
+}
+
+fn set_scale(t: &Texture, smooth: bool) {
+    use sdl2::sys::SDL_ScaleMode::*;
+    let m = if smooth {
+        SDL_ScaleModeLinear
+    } else {
+        SDL_ScaleModeNearest
+    };
+    unsafe { sdl2::sys::SDL_SetTextureScaleMode(t.raw(), m) };
 }
 
 impl PlayState {
@@ -136,7 +212,72 @@ impl PlayState {
             slots: None,
             slots_vis: Fade::new(0.0, 180.0, 120.0),
             fly: None,
+            resume: false,
+            run: None,
+            aspect: 4.0 / 3.0,
+            src_h: 240,
         }
+    }
+
+    /// Where the game sits on screen in screen mode `mode`.
+    fn game_rect_in(&self, mode: usize) -> RR {
+        let a = self.aspect;
+        let fit = |h: f32| {
+            let w = (h * a).min(W).round();
+            let h = (w / a).round();
+            RR::new(
+                ((W - w) / 2.0).round(),
+                ((1080.0 - h) / 2.0).round(),
+                w,
+                h,
+                0.0,
+            )
+        };
+        match mode {
+            // The biggest whole-number scale that fits.
+            0 => {
+                let h = self.src_h.max(1) as f32;
+                let k = (1080.0 / h).min(W / (h * a)).floor().max(1.0);
+                fit(h * k)
+            }
+            1 => fit(1080.0),
+            _ => RR::new(0.0, 0.0, W, 1080.0, 0.0),
+        }
+    }
+
+    fn game_rect(&self) -> RR {
+        self.game_rect_in(self.mode)
+    }
+
+    /// The game shrinks by the same amount in every mode, so modes keep their sizes.
+    fn menu_scale(&self) -> f32 {
+        let fit = self.game_rect_in(1);
+        (MENU_W / fit.w)
+            .min(MENU_H / fit.h)
+            .min(MENU_W / self.game_rect().w)
+    }
+
+    /// The area beside the quick menu's tiles that holds the game.
+    fn menu_box(&self) -> RR {
+        let k = self.menu_scale();
+        let b = if self.mode == 2 {
+            self.game_rect()
+        } else {
+            self.game_rect_in(1)
+        };
+        let (w, h) = (b.w * k, b.h * k);
+        RR::new(96.0 + (MENU_W - w) / 2.0, 212.0, w, h, 24.0)
+    }
+
+    fn menu_rect(&self) -> RR {
+        let bx = self.menu_box();
+        if self.mode != 0 {
+            return bx;
+        }
+        let g = self.game_rect();
+        let k = self.menu_scale();
+        let (w, h) = (g.w * k, g.h * k);
+        RR::new(bx.cx() - w / 2.0, bx.cy() - h / 2.0, w, h, 8.0)
     }
 
     pub fn running(&self) -> bool {
@@ -147,26 +288,6 @@ impl PlayState {
     pub fn can_menu(&self, now: Instant) -> bool {
         self.loaded_at
             .is_some_and(|t| now - t >= Duration::from_millis(250))
-    }
-}
-
-fn game_rect(mode: usize) -> RR {
-    match mode {
-        0 => RR::new(320.0, 60.0, 1280.0, 960.0, 0.0),
-        1 => RR::new(240.0, 0.0, 1440.0, 1080.0, 0.0),
-        _ => RR::new(0.0, 0.0, W, 1080.0, 0.0),
-    }
-}
-
-fn menu_box(mode: usize) -> RR {
-    let h = if mode == 2 { 522.0 } else { 696.0 };
-    RR::new(96.0, 212.0, 928.0, h, 24.0)
-}
-
-fn menu_rect(mode: usize) -> RR {
-    match mode {
-        0 => RR::new(96.0 + 51.5, 212.0 + 38.5, 825.0, 619.0, 8.0),
-        m => menu_box(m),
     }
 }
 
@@ -200,13 +321,18 @@ fn minutes_now() -> i64 {
 
 impl App {
     /// Starts game `g`: its picture grows from `src` to full screen and waits on the core.
-    pub(super) fn play_launch(&mut self, g: usize, src: RR, back: Screen) {
+    /// `resume` picks up from the Resume point.
+    pub(super) fn play_launch(&mut self, g: usize, src: RR, back: Screen, resume: bool) {
+        self.run_end();
         let p = &mut self.play;
         p.game = Some(g);
         p.back = back;
         p.started = self.now;
+        p.resume = resume;
+        p.aspect = 4.0 / 3.0;
+        p.src_h = 240;
         p.frame.jump(src);
-        p.frame.set(game_rect(p.mode));
+        p.frame.set(p.game_rect());
         p.loaded = false;
         p.loaded_at = None;
         p.first = Fade::new(0.0, 120.0, 120.0);
@@ -223,13 +349,267 @@ impl App {
     pub(super) fn game_press(&mut self, p: Press) {
         // B cancels while it loads.
         if !self.play.loaded && p.b == Button::B && !p.repeat {
-            self.play.game = None;
-            let back = self.play.back;
-            self.go(back);
-            if back == Screen::Home {
-                self.home_enter(false);
+            self.play_cancel();
+        }
+    }
+
+    /// Back to where the game was started from, without it.
+    fn play_cancel(&mut self) {
+        self.run_end();
+        self.play.game = None;
+        let back = self.play.back;
+        self.go(back);
+        if back == Screen::Home {
+            self.home_enter(false);
+        }
+    }
+
+    /// Stops the core, which writes the battery save.
+    fn run_end(&mut self) {
+        if let Some(mut r) = self.play.run.take() {
+            r.free();
+        }
+    }
+
+    /// The core for game `g`, if it is installed.
+    fn core_path(&self, g: usize) -> Result<PathBuf, String> {
+        let con = &self.m.consoles[self.m.games[g].console];
+        if let Some(f) = &self.emu.force {
+            return Ok(f.clone());
+        }
+        let ext = if cfg!(windows) { "dll" } else { "so" };
+        core_name(con.id)
+            .zip(self.emu.cores.as_ref())
+            .map(|(n, dir)| dir.join(format!("{n}_libretro.{ext}")))
+            .filter(|p| p.exists())
+            .ok_or_else(|| format!("There's no emulator for {} yet", con.name))
+    }
+
+    /// Starts the core for the launched game.
+    fn core_start(&mut self, g: usize) {
+        let started = self.core_path(g).and_then(|lib| {
+            let game = &self.m.games[g];
+            let rom = game.path.clone().ok_or("no file")?;
+            let saves = self
+                .m
+                .saves_dir
+                .as_ref()
+                .map(|d| d.join(self.m.consoles[game.console].id))
+                .unwrap_or_else(|| self.emu.system.clone());
+            let _ = std::fs::create_dir_all(&saves);
+            let dirs = Dirs {
+                system: self.emu.system.clone(),
+                saves,
+            };
+            Core::load(&lib, &rom, self.m.save_file(g, "srm"), &dirs)
+        });
+        let mut core = match started {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("ora: {e}");
+                self.play_cancel();
+                self.toast(&e);
+                return;
+            }
+        };
+        if self.play.resume {
+            let state = self
+                .m
+                .save_file(g, "resume")
+                .and_then(|p| std::fs::read(p).ok());
+            if let Some(data) = state {
+                if !core.load_state(&data) {
+                    eprintln!("ora: {} couldn't load the Resume point", core.name);
+                }
             }
         }
+        let queue = self.audio.as_ref().and_then(|a| {
+            let want = AudioSpecDesired {
+                freq: Some(core.sample_rate.round() as i32),
+                channels: Some(2),
+                samples: Some(512),
+            };
+            a.open_queue::<i16, _>(None, &want)
+                .map_err(|e| eprintln!("ora: no sound: {e}"))
+                .ok()
+        });
+        if let Some(q) = &queue {
+            q.resume();
+        }
+        self.play.run = Some(Run {
+            core,
+            queue,
+            raw: None,
+            sharp: None,
+            sharp_stale: false,
+            sound: Vec::new(),
+            acc: 0.0,
+            last: self.now,
+            played: 0.0,
+        });
+    }
+
+    /// Runs the core for the time since the last call and uploads its picture.
+    fn core_run(&mut self) {
+        let level = self.settings.level(Id::Volume) as i32;
+        let vol = level * level; // out of 10 000: loudness feels about squared
+        let pad = self.pad;
+        let now = self.now;
+        let tc = &self.g.tc;
+        let Some(r) = self.play.run.as_mut() else {
+            return;
+        };
+        let dt = (now - r.last).as_secs_f64().min(0.1);
+        r.last = now;
+        r.played += dt;
+        // Time decides how many frames to run; the sound queue nudges the speed by up to 2%
+        // to keep about three frames of sound waiting, so it neither runs dry nor lags.
+        let per_frame = r.core.sample_rate / r.core.fps;
+        let mut speed = 1.0;
+        if let Some(q) = &r.queue {
+            let waiting = q.size() as f64 / 4.0 / per_frame;
+            speed += ((3.0 - waiting) * 0.005).clamp(-0.02, 0.02);
+            if waiting < 0.5 {
+                r.acc = r.acc.max(1.0);
+            } else if waiting > 10.0 {
+                q.clear();
+            }
+        }
+        r.acc += dt * r.core.fps * speed;
+        let n = r.acc.floor().clamp(0.0, 3.0);
+        r.acc = (r.acc - n).min(0.99);
+        for _ in 0..n as usize {
+            r.core.run(pad);
+            r.core.take_audio(&mut r.sound);
+            if let Some(q) = &r.queue {
+                if vol < 10_000 {
+                    for s in r.sound.iter_mut() {
+                        *s = (*s as i32 * vol / 10_000) as i16;
+                    }
+                }
+                let _ = q.queue_audio(&r.sound);
+            }
+        }
+        let raw = &mut r.raw;
+        let fresh = r.core.fresh_frame(|f| {
+            let same =
+                matches!(raw, Some((_, w, h, px)) if *w == f.w && *h == f.h && *px == f.pixels);
+            if !same {
+                if let Some((t, ..)) = raw.take() {
+                    unsafe { t.destroy() };
+                }
+                let fmt = match f.pixels {
+                    Pixels::Xrgb8888 => PixelFormatEnum::RGB888,
+                    Pixels::Rgb565 => PixelFormatEnum::RGB565,
+                    Pixels::Rgb1555 => PixelFormatEnum::RGB555,
+                };
+                match tc.create_texture_streaming(fmt, f.w, f.h) {
+                    Ok(mut t) => {
+                        t.set_blend_mode(BlendMode::Blend);
+                        set_scale(&t, false);
+                        *raw = Some((t, f.w, f.h, f.pixels));
+                    }
+                    Err(e) => {
+                        eprintln!("ora: no texture for the game: {e}");
+                        return false;
+                    }
+                }
+            }
+            if let Some((t, ..)) = raw {
+                let _ = t.update(None, &f.data, f.pitch);
+            }
+            true
+        });
+        if fresh == Some(true) {
+            r.sharp_stale = true;
+        }
+    }
+
+    /// Scales the picture up by a whole number into `sharp`, for Fit and Fill.
+    fn core_sharpen(&mut self) {
+        let mode = self.play.mode;
+        let Some(r) = self.play.run.as_mut() else {
+            return;
+        };
+        let Some((raw, w, h, _)) = &r.raw else {
+            return;
+        };
+        if mode == 0 || !r.sharp_stale {
+            return;
+        }
+        let (w, h) = (*w, *h);
+        let k = (1080 + h - 1) / h.max(1);
+        let k = k.min(4096 / w.max(1)).min(4096 / h.max(1)).max(1);
+        let (sw, sh) = (w * k, h * k);
+        if !matches!(r.sharp, Some((_, a, b)) if a == sw && b == sh) {
+            if let Some((t, ..)) = r.sharp.take() {
+                unsafe { t.destroy() };
+            }
+            match self
+                .g
+                .tc
+                .create_texture_target(PixelFormatEnum::ARGB8888, sw, sh)
+            {
+                Ok(mut t) => {
+                    t.set_blend_mode(BlendMode::Blend);
+                    set_scale(&t, true);
+                    r.sharp = Some((t, sw, sh));
+                }
+                Err(e) => {
+                    eprintln!("ora: no texture for scaling: {e}");
+                    return;
+                }
+            }
+        }
+        if let Some((t, ..)) = r.sharp.as_mut() {
+            let _ = self.g.canvas.with_texture_canvas(t, |c| {
+                let _ = c.copy(raw, None, None);
+            });
+        }
+        r.sharp_stale = false;
+    }
+
+    /// Writes a save state (and a screenshot beside it) for game `g`: `ext` is `state3`,
+    /// `resume` and so on. Returns false if it couldn't.
+    fn state_write(&self, g: usize, ext: &str) -> bool {
+        let (Some(r), Some(path)) = (&self.play.run, self.m.save_file(g, ext)) else {
+            return false;
+        };
+        let Some(data) = r.core.save_state() else {
+            return false;
+        };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = retro::write_synced(&path, &data) {
+            eprintln!("ora: can't write {}: {e}", path.display());
+            return false;
+        }
+        let aspect = r.core.aspect;
+        if let Some((rgba, w, h)) = r.core.frame(|f| shot_pixels(f, aspect)) {
+            let png = path.with_extension(format!("{ext}.png"));
+            if let Err(e) = image::save_buffer(&png, &rgba, w, h, image::ColorType::Rgba8) {
+                eprintln!("ora: can't write {}: {e}", png.display());
+            }
+        }
+        true
+    }
+
+    /// Loads a save state into the running core. The stand-in always "loads".
+    fn state_read(&mut self, g: usize, ext: &str) -> bool {
+        let path = self.m.save_file(g, ext);
+        let Some(r) = self.play.run.as_mut() else {
+            return true;
+        };
+        path.and_then(|p| std::fs::read(p).ok())
+            .is_some_and(|d| r.core.load_state(&d))
+    }
+
+    /// The screenshot saved with a state, if there is one.
+    fn shot_file(&self, g: usize, ext: &str) -> Option<PathBuf> {
+        let p = self.m.save_file(g, ext)?;
+        let png = p.with_extension(format!("{ext}.png"));
+        png.exists().then_some(png)
     }
 
     pub(super) fn quick_open(&mut self) {
@@ -241,7 +621,14 @@ impl App {
         p.menu.set(true);
         p.slots = None;
         p.slots_vis = Fade::new(0.0, 180.0, 120.0);
-        p.frame.set(menu_rect(p.mode));
+        p.frame.set(p.menu_rect());
+        if let Some(r) = &p.run {
+            r.core.save_sram();
+            if let Some(q) = &r.queue {
+                q.pause();
+                q.clear();
+            }
+        }
         self.go(Screen::Quick);
     }
 
@@ -253,7 +640,14 @@ impl App {
         p.menu.set(false);
         p.slots = None;
         p.slots_vis.set(false);
-        p.frame.set(game_rect(p.mode));
+        p.frame.set(p.game_rect());
+        if let Some(r) = p.run.as_mut() {
+            r.last = self.now;
+            r.acc = 0.0;
+            if let Some(q) = &r.queue {
+                q.resume();
+            }
+        }
         self.go(Screen::Game);
     }
 
@@ -283,7 +677,11 @@ impl App {
                         }
                         return;
                     }
-                    let id = if f == VOLUME { Id::Volume } else { Id::Brightness };
+                    let id = if f == VOLUME {
+                        Id::Volume
+                    } else {
+                        Id::Brightness
+                    };
                     self.settings.set_level(id, v as u8);
                     return;
                 }
@@ -344,7 +742,7 @@ impl App {
                 SCREEN => {
                     let p = &mut self.play;
                     p.mode = (p.mode + 1) % MODES.len();
-                    p.frame.set(menu_rect(p.mode));
+                    p.frame.set(p.menu_rect());
                 }
                 SETTINGS => self.settings_open(From::Quick),
                 QUIT => self.quit_game(),
@@ -359,7 +757,11 @@ impl App {
         let g = self.play.game.unwrap_or(0);
         let saves = &self.m.games[g].saves;
         let (list, focus) = if load {
-            let mut v = vec![Slot::Resume];
+            let game = &self.m.games[g];
+            let mut v = Vec::new();
+            if game.resume || game.path.is_none() {
+                v.push(Slot::Resume);
+            }
             v.extend(self.m.saves_newest(g).into_iter().map(Slot::Used));
             (v, 0)
         } else {
@@ -439,10 +841,18 @@ impl App {
             Button::A if !p.repeat => {
                 let slot = s.list[f];
                 if s.load {
-                    let label = match slot {
-                        Slot::Resume => "Loaded the Resume point".to_string(),
-                        Slot::Used(i) | Slot::Empty(i) => format!("Loaded slot {}", i + 1),
+                    let (ext, label) = match slot {
+                        Slot::Resume => {
+                            ("resume".to_string(), "Loaded the Resume point".to_string())
+                        }
+                        Slot::Used(i) | Slot::Empty(i) => {
+                            (format!("state{}", i + 1), format!("Loaded slot {}", i + 1))
+                        }
                     };
+                    if !self.state_read(g, &ext) {
+                        self.toast("Couldn't load that save");
+                        return;
+                    }
                     self.quick_close();
                     self.toast(&label);
                     return;
@@ -457,6 +867,14 @@ impl App {
                     Slot::Resume => None,
                 };
                 if let Some(i) = i {
+                    let real = self.m.games[g].path.is_some();
+                    if real && !self.state_write(g, &format!("state{}", i + 1)) {
+                        self.toast("Couldn't save");
+                        return;
+                    }
+                    let Some(s) = &mut self.play.slots else {
+                        return;
+                    };
                     s.confirm = None;
                     s.saved = Some((i, now));
                     s.list[f] = Slot::Used(i);
@@ -466,6 +884,7 @@ impl App {
                     self.m.games[g].saves[i] = Some(Save {
                         at: minutes_now(),
                         shot,
+                        real,
                     });
                 }
             }
@@ -480,9 +899,20 @@ impl App {
         let Some(g) = self.play.game.take() else {
             return;
         };
+        let played = match &self.play.run {
+            Some(r) => {
+                self.state_write(g, "resume");
+                (r.played / 60.0).ceil() as u32
+            }
+            None => 15,
+        };
+        self.run_end();
+        if self.m.games[g].path.is_some() {
+            self.m.read_saves(g);
+        }
         let game = &mut self.m.games[g];
         game.resume = true;
-        game.minutes += 15;
+        game.minutes += played;
         let art = game.art;
         self.m.recent.retain(|&x| x != g);
         self.m.recent.insert(0, g);
@@ -506,8 +936,45 @@ impl App {
         if p.game.is_none() {
             return;
         }
-        // The stand-in "core" draws its first frame after a second.
-        if !p.loaded && now - p.started >= Duration::from_millis(1000) {
+        let g = p.game.unwrap_or(0);
+        if self.m.games[g].path.is_some() {
+            // The core starts once the frame has begun to grow.
+            if !p.loaded && p.run.is_none() && now - p.started >= Duration::from_millis(250) {
+                self.core_start(g);
+                if self.play.game.is_none() {
+                    return;
+                }
+            }
+            if self.screen == Screen::Game && !self.ov_open {
+                self.core_run();
+            }
+            self.core_sharpen();
+            let in_game = self.screen == Screen::Game;
+            let p = &mut self.play;
+            let size = p
+                .run
+                .as_ref()
+                .and_then(|r| r.raw.as_ref().map(|t| (r.core.aspect, t.2)));
+            if let Some((aspect, h)) = size {
+                if !p.loaded {
+                    p.loaded = true;
+                    p.loaded_at = Some(now);
+                    p.first.set(true);
+                    p.blur.set(false);
+                }
+                if (aspect, h) != (p.aspect, p.src_h) {
+                    p.aspect = aspect;
+                    p.src_h = h;
+                    let to = if in_game {
+                        p.game_rect()
+                    } else {
+                        p.menu_rect()
+                    };
+                    p.frame.set(to);
+                }
+            }
+        } else if !p.loaded && now - p.started >= Duration::from_millis(1000) {
+            // The stand-in "core" draws its first frame after a second.
             p.loaded = true;
             p.loaded_at = Some(now);
             p.first.set(true);
@@ -542,7 +1009,10 @@ impl App {
             return;
         }
         let (id, target) = match &self.play.slots {
-            Some(s) => (31_000 + s.focus as u32, slot_rect(s.focus, 0.0).scaled(1.05)),
+            Some(s) => (
+                31_000 + s.focus as u32,
+                slot_rect(s.focus, 0.0).scaled(1.05),
+            ),
             None => {
                 let f = self.play.focus;
                 (30_000 + f as u32, tile(f, 0.0).scaled(1.03))
@@ -571,6 +1041,7 @@ impl App {
             busy = true;
         }
         busy |= p.game.is_some() && !p.loaded;
+        busy |= p.run.is_some() && self.screen == Screen::Game;
         busy |= p.grid_at.is_some();
         busy
     }
@@ -599,18 +1070,37 @@ impl App {
         let fr = p.frame.get();
         let first = p.first.eased();
         let mode = p.mode;
+        let mbox = p.menu_box();
 
         // The frame: dimmed to 50% while loading, sharp once the first frame arrives.
         self.g.alpha = base * (1.0 - sv);
         if menu > 0.0 {
             if mode == 0 {
-                self.g.fill_rr(menu_box(0), black(menu));
+                self.g.fill_rr(mbox, black(menu));
             }
             self.g.shadow(fr, 32.0, 80.0, 0.45 * menu);
         }
-        let k = 0.5 + 0.5 * first;
-        if let Some((tex, f)) = self.a.art(art, 1440, 1080, now) {
-            self.g.tex_rr(tex, fr, [0.0, 0.0, 1.0, 1.0], [k, k, k, f]);
+        match self.play.run.as_ref().and_then(|r| r.texture(mode)) {
+            Some(tex) => {
+                // The launch art, dimmed, gives way to the game's own picture.
+                if first < 1.0 {
+                    if let Some((art_tex, f)) = self.a.art(art, 1440, 1080, now) {
+                        let dim = [0.5, 0.5, 0.5, f * (1.0 - first)];
+                        self.g.tex_rr(art_tex, fr, [0.0, 0.0, 1.0, 1.0], dim);
+                    }
+                }
+                self.g.tex_rr(tex, fr, [0.0, 0.0, 1.0, 1.0], white(first));
+            }
+            None => {
+                let k = if self.m.games[g].path.is_some() {
+                    0.5
+                } else {
+                    0.5 + 0.5 * first
+                };
+                if let Some((tex, f)) = self.a.art(art, 1440, 1080, now) {
+                    self.g.tex_rr(tex, fr, [0.0, 0.0, 1.0, 1.0], [k, k, k, f]);
+                }
+            }
         }
         if menu > 0.0 {
             self.g.stroke_rr(fr, -1.5, 0.0, &|_, _| white(0.12 * menu));
@@ -692,10 +1182,19 @@ impl App {
                     }
                     if let Some(slot) = latest.filter(|_| i == LOAD) {
                         // The latest save shows behind its label.
-                        let shot = self.m.games[g].saves[slot].unwrap().shot;
+                        let sv = self.m.games[g].saves[slot].unwrap();
+                        let png = sv
+                            .real
+                            .then(|| self.shot_file(g, &format!("state{}", slot + 1)))
+                            .flatten();
+                        let tex = match &png {
+                            _ if self.saver => None,
+                            Some(png) => self.a.shot(png, 364, 176, now),
+                            None => self.a.art(sv.shot, 364, 176, now),
+                        };
                         if self.saver {
                             self.g.fill_rr(r, hex(0x222226, 1.0));
-                        } else if let Some((tex, f)) = self.a.art(shot, 364, 176, now) {
+                        } else if let Some((tex, f)) = tex {
                             self.g.tex_rr(tex, r, [0.0, 0.0, 1.0, 1.0], white(f));
                         }
                         self.g.fill_rr_v(r, &|fy| black(0.2 + 0.58 * fy));
@@ -789,20 +1288,32 @@ impl App {
             if on {
                 r = r.moved(self.bump_x.x, self.bump_y.x);
             }
-            let (shot, caption) = match *slot {
-                Slot::Resume => (Some(self.m.games[g].art), "Resume point".to_string()),
+            let (shot, caption, png) = match *slot {
+                Slot::Resume => (
+                    Some(self.m.games[g].art),
+                    "Resume point".to_string(),
+                    self.shot_file(g, "resume"),
+                ),
                 Slot::Used(i) => {
                     let sv = self.m.games[g].saves[i].unwrap();
-                    (Some(sv.shot), model::when(sv.at))
+                    let png = sv
+                        .real
+                        .then(|| self.shot_file(g, &format!("state{}", i + 1)));
+                    (Some(sv.shot), model::when(sv.at), png.flatten())
                 }
-                Slot::Empty(_) => (None, String::new()),
+                Slot::Empty(_) => (None, String::new(), None),
             };
             match shot {
                 Some(shot) => {
                     if !self.saver {
                         self.g.shadow(r, 20.0, 48.0, 0.3);
                     }
-                    match self.a.art(shot, SHOT.0 as u32, SHOT.1 as u32, now) {
+                    let (sw, sh) = (SHOT.0 as u32, SHOT.1 as u32);
+                    let tex = match &png {
+                        Some(png) => self.a.shot(png, sw, sh, now),
+                        None => self.a.art(shot, sw, sh, now),
+                    };
+                    match tex {
                         Some((tex, f)) => {
                             self.g.tex_rr(tex, r, [0.0, 0.0, 1.0, 1.0], white(f));
                         }
@@ -854,4 +1365,20 @@ impl App {
         }
         self.draw_ring();
     }
+}
+
+/// A frame as RGBA at its display aspect, for a save's screenshot.
+fn shot_pixels(f: &retro::Frame, aspect: f32) -> (Vec<u8>, u32, u32) {
+    let src = retro::to_rgba(f);
+    let h = f.h.max(1);
+    let w = ((h as f32 * aspect).round() as u32).max(1);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let sx = (x * f.w / w).min(f.w - 1);
+            let i = ((y * f.w + sx) * 4) as usize;
+            out.extend_from_slice(&src[i..i + 4]);
+        }
+    }
+    (out, w, h)
 }

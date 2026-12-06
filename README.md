@@ -9,7 +9,8 @@ own interface (no Android, no desktop), in the spirit of a console's system soft
 - **System:** a Buildroot image with Linux 7.2, ROCKNIX's RP5 patches and devicetree, BusyBox
   init, and ora started full screen. GitHub Actions builds it; see [os/README.md](os/README.md)
   for putting it on the handheld.
-- **Games (after that):** libretro cores hosted inside ora.
+- **Games:** libretro cores run inside ora (`src/retro.rs`), with save states, battery saves
+  and a Resume point per game.
 
 ## Run it on Windows
 
@@ -43,6 +44,27 @@ These keys are for development only:
 | F11 | Fullscreen |
 
 Pass `--empty` to start with no games, to see the empty library.
+
+### Real games
+
+Without flags ora shows a made-up library. To run real games:
+
+```powershell
+cargo build --release --workspace
+cargo run --release -- --games D:\games --core target\release\testcore.dll
+```
+
+- `--games <dir>` scans `<dir>\<console>\`, with the folders `nes`, `snes`, `gb`, `gba`,
+  `genesis`, `ps1` and `n64`.
+- `--saves <dir>` holds battery saves, save states and their screenshots. It defaults to a
+  `saves` folder beside the games folder.
+- `--cores <dir>` holds libretro cores named as on the handheld (`snes9x_libretro.dll` and so
+  on), and `--core <file>` runs every game in one core.
+- `--bios <dir>` holds BIOS files.
+
+`tools/testcore` is a tiny libretro core for trying all this without an emulator: any file
+works as its game. The d-pad moves a square, each button lights a bar, A plays a tone, Start
+counts up in battery save RAM, and save states keep it all.
 
 `ORA_FPS=1` prints frame times each second.
 `ORA_ROTATE=270` draws the picture turned, the way the handheld's sideways panel gets it.
@@ -83,11 +105,16 @@ settle, saves the frame and quits.
   - Sliders, choices, switches, the theme picker, links and actions with a spinner.
   - Wi-Fi networks, and the password keyboard: A types, B deletes, X changes case, Y shows the
     password, Start joins. Eight characters or more join; anything shorter is a wrong password.
-- **Playing (a stand-in game)**
-  - The art grows into the game's frame, loads with a spinner, then runs as a moving picture.
+- **Playing**
+  - The art grows into the game's frame while the core starts, then the game fades in.
+  - Software-rendered libretro cores, with sound paced to the audio queue and the volume
+    setting applied.
+  - Screen modes: Pixel perfect (whole-number scale), Fit and Fill, the last two scaled
+    sharp-bilinear.
   - Home opens the Quick menu: Resume, Save, Load, Volume, Brightness, Screen, Settings, Quit.
-  - Save and Load show eight slots with screenshots; a used slot asks for A again.
-  - Quit flies the frame back into Home's first Continue card.
+  - Save and Load show eight slots with real screenshots; a used slot asks for A again.
+  - Quit writes a Resume point and flies the frame back into Home's first Continue card.
+  - The made-up library's games play as a stand-in picture.
 - **Sheets**
   - Library X: sort, favorites only, hide from Home.
   - Detail More: load state, disc, core, hide and delete.
@@ -103,16 +130,18 @@ Everything moves on the v4 springs: snap (k 700, c 41), glide (k 600, c 49) and 
 (k 900, c 30). Held D-pad repeats after 380 ms, then every 90 ms, then every 60 ms after a
 second. When nothing moves, ora sleeps until the next input.
 
-The library is made up: 422 generated games across seven consoles, with art painted in code.
+The made-up library has 422 generated games across seven consoles, with art painted in code.
+A real library gets the same painted art until there is box art.
 
 ## Not yet
 
 - **Interface:** the light theme, the dim and sleep timers, button maps and the button test,
   and the pages behind Settings links. Hide, delete, change disc and change core only show a
   toast.
-- **Device:** not yet tried on a real RP5. Wi-Fi, sound, sleep and the time zone aren't set
-  up yet.
-- **Games:** the game is a stand-in picture; real games come with libretro.
+- **Device:** not yet tried on a real RP5. Wi-Fi, sleep and the time zone aren't set up yet,
+  and sound is untested.
+- **Games:** box art, core options, OpenGL cores (so N64), and switching between speakers and
+  headphones.
 
 ## Art
 
@@ -132,6 +161,8 @@ The library is made up: 422 generated games across seven consoles, with art pain
 | `src/assets.rs` | Textures painted on worker threads that fade in when ready |
 | `src/anim.rs` | Springs and fades |
 | `src/input.rs` | Buttons from a keyboard or controller, and D-pad repeat |
-| `src/model.rs` | The library |
+| `src/model.rs` | The library: scanned from a folder, or made up |
+| `src/retro.rs` | The libretro frontend: loads a core and runs it a frame at a time |
+| `tools/testcore/` | A tiny libretro core for trying the frontend |
 | `os/` | The Buildroot tree for the RP5 image ([os/README.md](os/README.md)) |
 | `src/ui/` | The screens: `splash`, `home`, `library`, `detail`, `settings`, `keys` (the Wi-Fi keyboard), `play` (the game and Quick menu), `overlay` (sheets and the low battery alert) and `cards` (the settings cards they share) |

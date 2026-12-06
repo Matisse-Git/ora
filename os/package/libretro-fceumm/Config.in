@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_FCEUMM
+	bool "libretro-fceumm"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  The FCEUmm (NES) core for ora, from libretro's libretro-fceumm.
+
+comment "libretro-fceumm needs a toolchain with C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

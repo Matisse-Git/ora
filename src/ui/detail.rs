@@ -72,9 +72,10 @@ impl App {
                 }
             }
             Button::A if !p.repeat => match acts[f] {
-                Action::Resume | Action::StartOver | Action::Play => {
+                a @ (Action::Resume | Action::StartOver | Action::Play) => {
                     let g = self.detail.game;
-                    self.play_launch(g, RR::new(480.0, 0.0, 1440.0, 1080.0, 0.0), Screen::Detail);
+                    let src = RR::new(480.0, 0.0, 1440.0, 1080.0, 0.0);
+                    self.play_launch(g, src, Screen::Detail, a == Action::Resume);
                 }
                 Action::Favorite => {
                     let g = self.detail.game;

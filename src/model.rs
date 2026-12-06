@@ -1,6 +1,8 @@
-//! The library. For now it is made up: fixed recent games plus generated titles per console.
+//! The library: real games scanned from a folder (`Model::scan`), or a made-up one for
+//! working on the interface (`Model::fake`).
 
 use crate::art::{ArtSpec, ConsoleLook, Form, Kind};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
@@ -43,6 +45,8 @@ pub struct Save {
     /// Minutes since the epoch, for ordering and labels.
     pub at: i64,
     pub shot: ArtSpec,
+    /// A real screenshot sits next to the state file (`.stateN.png`).
+    pub real: bool,
 }
 
 pub const SLOTS: usize = 8;
@@ -67,6 +71,8 @@ pub struct Game {
     pub fav: bool,
     pub resume: bool,
     pub saves: [Option<Save>; SLOTS],
+    /// The game's file. Made-up games have none and run as a stand-in picture.
+    pub path: Option<PathBuf>,
 }
 
 /// One tile in Home's console row.
@@ -84,6 +90,10 @@ pub struct Model {
     pub recent: Vec<usize>,
     pub sort: Sort,
     pub fav_only: bool,
+    /// Where games are scanned from: one folder per console, named by its id.
+    pub games_dir: Option<PathBuf>,
+    /// Where battery saves and save states go: `<saves>/<console id>/<game>.<ext>`.
+    pub saves_dir: Option<PathBuf>,
 }
 
 impl Model {
@@ -131,9 +141,7 @@ impl Model {
         match self.sort {
             Sort::Title => v.sort_by(|&a, &b| title(a, b)),
             Sort::Year => v.sort_by(|&a, &b| g[a].year.cmp(&g[b].year).then(title(a, b))),
-            Sort::Played => {
-                v.sort_by(|&a, &b| g[b].minutes.cmp(&g[a].minutes).then(title(a, b)))
-            }
+            Sort::Played => v.sort_by(|&a, &b| g[b].minutes.cmp(&g[a].minutes).then(title(a, b))),
         }
         v
     }
@@ -156,70 +164,150 @@ impl Model {
 
     pub fn meta(&self, g: usize) -> String {
         let game = &self.games[g];
-        let mut s = format!("{} · {}", game.year, game.genre);
+        let mut parts = Vec::new();
+        if game.year > 0 {
+            parts.push(game.year.to_string());
+        }
+        if !game.genre.is_empty() {
+            parts.push(game.genre.to_string());
+        }
         if game.minutes > 0 {
             let (h, m) = (game.minutes / 60, game.minutes % 60);
-            if h > 0 {
-                s += &format!(" · Played {} h {} min", h, m);
+            parts.push(if h > 0 {
+                format!("Played {} h {} min", h, m)
             } else {
-                s += &format!(" · Played {} min", m);
+                format!("Played {} min", m)
+            });
+        }
+        if parts.is_empty() {
+            parts.push(self.consoles[game.console].name.to_string());
+        }
+        parts.join(" · ")
+    }
+
+    /// Where game `g` keeps a save file: `ext` is `srm`, `resume`, `state3` and so on.
+    pub fn save_file(&self, g: usize, ext: &str) -> Option<PathBuf> {
+        let game = &self.games[g];
+        let stem = game
+            .path
+            .as_ref()?
+            .file_stem()?
+            .to_string_lossy()
+            .into_owned();
+        let dir = self
+            .saves_dir
+            .as_ref()?
+            .join(self.consoles[game.console].id);
+        Some(dir.join(format!("{stem}.{ext}")))
+    }
+
+    /// Reads the save states and Resume point of game `g` from disk.
+    pub fn read_saves(&mut self, g: usize) {
+        let mut saves = [None; SLOTS];
+        for (i, slot) in saves.iter_mut().enumerate() {
+            let Some(p) = self.save_file(g, &format!("state{}", i + 1)) else {
+                continue;
+            };
+            if let Some(at) = modified(&p) {
+                let png = p.with_extension(format!("state{}.png", i + 1));
+                *slot = Some(Save {
+                    at,
+                    shot: self.games[g].art,
+                    real: png.exists(),
+                });
             }
         }
-        s
+        let resume = self.save_file(g, "resume").is_some_and(|p| p.exists());
+        let game = &mut self.games[g];
+        game.saves = saves;
+        game.resume = resume;
+    }
+
+    /// The real library: `<games>/<console id>/*` by file type, with saves from `saves`.
+    /// Recent games are the ones with save files, newest first.
+    pub fn scan(games_dir: &Path, saves_dir: &Path) -> Model {
+        let consoles = consoles();
+        let mut games = Vec::new();
+        for (c, con) in consoles.iter().enumerate() {
+            let Ok(dir) = std::fs::read_dir(games_dir.join(con.id)) else {
+                continue;
+            };
+            let mut files: Vec<PathBuf> = dir
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file())
+                .filter(|p| {
+                    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        extensions(con.id).contains(&e.to_ascii_lowercase().as_str())
+                    })
+                })
+                .collect();
+            files.sort();
+            for path in files {
+                let stem = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                let title = clean_title(&stem);
+                games.push(Game {
+                    art: art_for(&title),
+                    title,
+                    console: c,
+                    year: 0,
+                    genre: "",
+                    minutes: 0,
+                    blurb: String::new(),
+                    fav: false,
+                    resume: false,
+                    saves: [None; SLOTS],
+                    path: Some(path),
+                });
+            }
+        }
+        let mut m = Model {
+            consoles,
+            games,
+            recent: Vec::new(),
+            sort: Sort::Title,
+            fav_only: false,
+            games_dir: Some(games_dir.to_path_buf()),
+            saves_dir: Some(saves_dir.to_path_buf()),
+        };
+        let mut played: Vec<(i64, usize)> = Vec::new();
+        for g in 0..m.games.len() {
+            m.read_saves(g);
+            let newest = ["srm", "resume"]
+                .iter()
+                .filter_map(|e| m.save_file(g, e))
+                .filter_map(|p| modified(&p))
+                .chain(m.games[g].saves.iter().flatten().map(|s| s.at))
+                .max();
+            if let Some(t) = newest {
+                played.push((t, g));
+            }
+        }
+        played.sort_by_key(|&(t, _)| std::cmp::Reverse(t));
+        m.recent = played.iter().map(|&(_, g)| g).take(12).collect();
+        // Then the newest games on the card, so Home's row is never empty.
+        let mut added: Vec<(i64, usize)> = (0..m.games.len())
+            .filter(|g| !m.recent.contains(g))
+            .map(|g| {
+                (
+                    m.games[g].path.as_deref().and_then(modified).unwrap_or(0),
+                    g,
+                )
+            })
+            .collect();
+        added.sort_by_key(|&(t, _)| std::cmp::Reverse(t));
+        let room = 12usize.saturating_sub(m.recent.len());
+        m.recent
+            .extend(added.into_iter().map(|(_, g)| g).take(room));
+        m
     }
 
     pub fn fake() -> Model {
-        let look = |form, top, front, accent| ConsoleLook {
-            form,
-            top,
-            front,
-            accent,
-        };
-        let home = Form::Home { round_lid: false };
-        let consoles = vec![
-            Console {
-                id: "nes",
-                name: "Nintendo Entertainment System",
-                shape: Shape::Tall,
-                look: look(home, 0xD9D6CF, 0x6E6C69, 0xB8362E),
-            },
-            Console {
-                id: "genesis",
-                name: "Genesis",
-                shape: Shape::Tall,
-                look: look(home, 0x2C2C30, 0x1A1A1D, 0xC9302C),
-            },
-            Console {
-                id: "gb",
-                name: "Game Boy",
-                shape: Shape::Square,
-                look: look(Form::Tall, 0xCFCBC4, 0xCFCBC4, 0x9C2D5A),
-            },
-            Console {
-                id: "snes",
-                name: "Super Nintendo",
-                shape: Shape::Wide,
-                look: look(home, 0xD7D5DC, 0xA9A6B2, 0x6B5BA8),
-            },
-            Console {
-                id: "ps1",
-                name: "PlayStation",
-                shape: Shape::Square,
-                look: look(Form::Home { round_lid: true }, 0xD3D3CF, 0xA9A9A5, 0x4A6FC9),
-            },
-            Console {
-                id: "n64",
-                name: "Nintendo 64",
-                shape: Shape::Wide,
-                look: look(home, 0x3A3A40, 0x232327, 0x4A7BD0),
-            },
-            Console {
-                id: "gba",
-                name: "Game Boy Advance",
-                shape: Shape::Square,
-                look: look(Form::Wide, 0x5B4FA8, 0x4A408C, 0xD8D4F0),
-            },
-        ];
+        let consoles = consoles();
         let mut games = Vec::new();
         let named = [
             ("Starfall Courier", 3, 1994, "Adventure", 400, Kind::Star, "A night courier crosses a sleeping kingdom with letters that must arrive before dawn."),
@@ -240,6 +328,7 @@ impl Model {
                 fav: true,
                 resume: true,
                 saves: [None; SLOTS],
+                path: None,
             });
         }
         // The first game has a few saves, so Load and the slots have something to show.
@@ -252,14 +341,17 @@ impl Model {
         games[0].saves[0] = Some(Save {
             at: now - 60 * 17,
             shot: shot(0.0, true),
+            real: false,
         });
         games[0].saves[1] = Some(Save {
             at: now - 150,
             shot: shot(200.0, false),
+            real: false,
         });
         games[0].saves[2] = Some(Save {
             at: now - 330,
             shot: shot(90.0, true),
+            real: false,
         });
         let recent = vec![0, 1, 2, 3, 4];
         let counts = [41, 36, 28, 142, 57, 22, 96];
@@ -304,6 +396,7 @@ impl Model {
                     fav: rng.below(40) == 0,
                     resume: played,
                     saves: [None; SLOTS],
+                    path: None,
                 });
             }
         }
@@ -313,8 +406,127 @@ impl Model {
             recent,
             sort: Sort::Title,
             fav_only: false,
+            games_dir: None,
+            saves_dir: None,
         }
     }
+}
+
+/// The consoles ora knows, in Home's order.
+fn consoles() -> Vec<Console> {
+    let look = |form, top, front, accent| ConsoleLook {
+        form,
+        top,
+        front,
+        accent,
+    };
+    let home = Form::Home { round_lid: false };
+    vec![
+        Console {
+            id: "nes",
+            name: "Nintendo Entertainment System",
+            shape: Shape::Tall,
+            look: look(home, 0xD9D6CF, 0x6E6C69, 0xB8362E),
+        },
+        Console {
+            id: "genesis",
+            name: "Genesis",
+            shape: Shape::Tall,
+            look: look(home, 0x2C2C30, 0x1A1A1D, 0xC9302C),
+        },
+        Console {
+            id: "gb",
+            name: "Game Boy",
+            shape: Shape::Square,
+            look: look(Form::Tall, 0xCFCBC4, 0xCFCBC4, 0x9C2D5A),
+        },
+        Console {
+            id: "snes",
+            name: "Super Nintendo",
+            shape: Shape::Wide,
+            look: look(home, 0xD7D5DC, 0xA9A6B2, 0x6B5BA8),
+        },
+        Console {
+            id: "ps1",
+            name: "PlayStation",
+            shape: Shape::Square,
+            look: look(Form::Home { round_lid: true }, 0xD3D3CF, 0xA9A9A5, 0x4A6FC9),
+        },
+        Console {
+            id: "n64",
+            name: "Nintendo 64",
+            shape: Shape::Wide,
+            look: look(home, 0x3A3A40, 0x232327, 0x4A7BD0),
+        },
+        Console {
+            id: "gba",
+            name: "Game Boy Advance",
+            shape: Shape::Square,
+            look: look(Form::Wide, 0x5B4FA8, 0x4A408C, 0xD8D4F0),
+        },
+    ]
+}
+
+/// File types each console's games come in.
+pub fn extensions(console: &str) -> &'static [&'static str] {
+    match console {
+        "nes" => &["nes", "fds", "unf", "unif"],
+        "genesis" => &["md", "gen", "smd", "bin"],
+        "gb" => &["gb", "gbc"],
+        "snes" => &["sfc", "smc"],
+        "ps1" => &["cue", "chd", "pbp", "m3u"],
+        "n64" => &["n64", "z64", "v64"],
+        "gba" => &["gba"],
+        _ => &[],
+    }
+}
+
+/// "Starfall Courier (USA) (Rev 1) [!]" becomes "Starfall Courier".
+fn clean_title(stem: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for ch in stem.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = (depth - 1).max(0),
+            _ if depth == 0 => out.push(if ch == '_' { ' ' } else { ch }),
+            _ => {}
+        }
+    }
+    let t = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.is_empty() {
+        stem.to_string()
+    } else {
+        t
+    }
+}
+
+/// Painted art until there is box art: picked from the title, so it stays the same.
+fn art_for(title: &str) -> ArtSpec {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in title.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    let kinds = [
+        Kind::Star,
+        Kind::Moss,
+        Kind::Tide,
+        Kind::Rally,
+        Kind::Ember,
+        Kind::Dusk,
+    ];
+    ArtSpec {
+        kind: kinds[(h % 6) as usize],
+        hue: ((h >> 8) % 12 * 30) as f32,
+        flip: (h >> 16) & 1 == 1,
+    }
+}
+
+/// A file's modification time in minutes since the epoch.
+fn modified(p: &Path) -> Option<i64> {
+    let t = std::fs::metadata(p).ok()?.modified().ok()?;
+    let secs = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(secs as i64 / 60)
 }
 
 /// "Today, 12:04", "Yesterday, 21:40" or "3 Dec, 9:15" for a save made at `at` minutes.

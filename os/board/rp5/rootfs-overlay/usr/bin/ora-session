@@ -6,6 +6,7 @@ LOGS=/boot/logs
 [ -d "$LOGS" ] || LOGS=/tmp
 export HOME=/root
 export SDL_VIDEODRIVER=kmsdrm
+export SDL_AUDIODRIVER=alsa
 
 : > "$LOGS/ora.txt"
 # The kernel log, once boot has settled.

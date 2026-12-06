@@ -17,6 +17,8 @@ pub enum Key {
     /// Console render at a pixel size.
     Console(usize, u32, u32),
     Icon(Icon, u32),
+    /// A screenshot file (by path and modified time) at a pixel size.
+    Shot(u64, u32, u32),
 }
 
 #[derive(Clone)]
@@ -24,6 +26,7 @@ enum Job {
     Art(ArtSpec, u32, u32),
     Backdrop(ArtSpec),
     Console(ConsoleLook, Option<PathBuf>, u32, u32),
+    Shot(PathBuf, u32, u32),
 }
 
 struct Done {
@@ -165,6 +168,26 @@ impl Assets {
         self.get(&key, now)
     }
 
+    /// A screenshot from disk, scaled to fill w×h. A changed file is loaded again.
+    pub fn shot(
+        &mut self,
+        path: &std::path::Path,
+        w: u32,
+        h: u32,
+        now: Instant,
+    ) -> Option<(&Texture, f32)> {
+        use std::hash::{Hash, Hasher};
+        let mut hs = std::collections::hash_map::DefaultHasher::new();
+        path.hash(&mut hs);
+        std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .hash(&mut hs);
+        let key = Key::Shot(hs.finish(), w, h);
+        self.request(key, Job::Shot(path.to_path_buf(), w, h));
+        self.get(&key, now)
+    }
+
     /// Icons are tiny, so they are painted right here.
     pub fn icon(&mut self, g: &Gfx, i: Icon, px: u32) -> &Texture {
         let key = Key::Icon(i, px);
@@ -182,9 +205,20 @@ impl Assets {
         self.frame += 1;
         if self.frame % 300 == 0 {
             let (f, used) = (self.frame, &self.used);
-            self.tex.retain(|k, _| {
-                matches!(k, Key::Icon(..)) || used.get(k).is_some_and(|u| f - u < 900)
-            });
+            let stale: Vec<Key> = self
+                .tex
+                .keys()
+                .filter(|k| {
+                    !matches!(k, Key::Icon(..)) && !used.get(*k).is_some_and(|u| f - u < 900)
+                })
+                .copied()
+                .collect();
+            for k in stale {
+                if let Some((t, _)) = self.tex.remove(&k) {
+                    // Textures aren't freed when dropped; the renderer is still alive here.
+                    unsafe { t.destroy() };
+                }
+            }
             let tex = &self.tex;
             let pending = &self.pending;
             self.used
@@ -201,6 +235,10 @@ fn run(job: Job) -> (u32, u32, Vec<u8>) {
             art::BACKDROP_H as u32,
             art::backdrop(a),
         ),
+        Job::Shot(path, w, h) => match art::load_png(&path) {
+            Some((pw, ph, px)) => cover(pw, ph, &px, w, h),
+            None => (1, 1, vec![0, 0, 0, 0]),
+        },
         Job::Console(look, png, w, h) => {
             if let Some((pw, ph, px)) = png.as_deref().and_then(art::load_png) {
                 return fit(pw, ph, &px, w, h);
@@ -212,6 +250,39 @@ fn run(job: Job) -> (u32, u32, Vec<u8>) {
             )
         }
     }
+}
+
+/// Scales a picture to fill w×h, cropping what overflows, with a box filter.
+fn cover(sw: u32, sh: u32, src: &[u8], w: u32, h: u32) -> (u32, u32, Vec<u8>) {
+    let k = (w as f32 / sw as f32).max(h as f32 / sh as f32);
+    let (cx, cy) = (
+        (sw as f32 * k - w as f32) / 2.0,
+        (sh as f32 * k - h as f32) / 2.0,
+    );
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    let span = |d: u32, c: f32, n: u32| {
+        let a = (((d as f32 + c) / k) as u32).min(n - 1);
+        let b = (((d + 1) as f32 + c) / k) as u32;
+        (a, b.clamp(a + 1, n))
+    };
+    for y in 0..h {
+        let (y0, y1) = span(y, cy, sh);
+        for x in 0..w {
+            let (x0, x1) = span(x, cx, sw);
+            let mut acc = [0u32; 4];
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let i = ((sy * sw + sx) * 4) as usize;
+                    for c in 0..4 {
+                        acc[c] += src[i + c] as u32;
+                    }
+                }
+            }
+            let n = (y1 - y0) * (x1 - x0);
+            out.extend(acc.iter().map(|v| (v / n) as u8));
+        }
+    }
+    (w, h, out)
 }
 
 /// Scales a picture to fit inside w×h (contain), centered, with a box filter.

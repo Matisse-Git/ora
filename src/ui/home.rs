@@ -198,7 +198,8 @@ impl App {
                 1 => {
                     let g = self.m.recent[i];
                     let r = self.home_rect(1, i, false).scaled(1.0 + LIFT);
-                    self.play_launch(g, r, Screen::Home);
+                    let resume = self.m.games[g].resume;
+                    self.play_launch(g, r, Screen::Home, resume);
                 }
                 _ => {
                     let shelf = self.m.shelves()[i];
@@ -423,8 +424,14 @@ impl App {
         self.g.alpha = base;
 
         self.draw_ring();
+        let resume = self
+            .m
+            .recent
+            .get(self.home.idx[1])
+            .is_some_and(|&g| self.m.games[g].resume);
         let hints: &[(&str, &str)] = match self.home.band {
-            1 => &[("X", "Details"), ("A", "Resume")],
+            1 if resume => &[("X", "Details"), ("A", "Resume")],
+            1 => &[("X", "Details"), ("A", "Play")],
             _ => &[("A", "Open")],
         };
         self.hints(hints);
@@ -525,8 +532,15 @@ impl App {
         if let Some(t) = self.scan {
             if self.now - t > Duration::from_millis(1800) {
                 self.scan = None;
-                self.m = Model::fake();
+                self.m = match (&self.m.games_dir, &self.m.saves_dir) {
+                    (Some(games), Some(saves)) => Model::scan(games, saves),
+                    _ => Model::fake(),
+                };
                 let n = self.m.games.len();
+                if n == 0 {
+                    self.toast("Still no games");
+                    return;
+                }
                 let first = self
                     .m
                     .shelves()
@@ -587,7 +601,7 @@ impl App {
             white(1.0),
         );
         let lines = self.t.wrap(
-            "Add games to the roms folder on your microSD card.",
+            "Add games to the games folder on your microSD card.",
             text::BODY,
             EMPTY.w - 128.0,
             2,
@@ -614,7 +628,8 @@ impl App {
             let lw = self.t.measure(&label, BTN);
             let x0 = b.cx() - (36.0 + 16.0 + lw) / 2.0;
             let s = self.secs();
-            self.g.arc(x0 + 18.0, b.cy(), 15.0, 4.0, 0.0, 360.0, black(0.15));
+            self.g
+                .arc(x0 + 18.0, b.cy(), 15.0, 4.0, 0.0, 360.0, black(0.15));
             self.g.arc(
                 x0 + 18.0,
                 b.cy(),
@@ -624,14 +639,24 @@ impl App {
                 90.0,
                 black(1.0),
             );
-            self.t
-                .draw(&mut self.g, &label, BTN, x0 + 52.0, b.cy() - 20.0, black(1.0));
+            self.t.draw(
+                &mut self.g,
+                &label,
+                BTN,
+                x0 + 52.0,
+                b.cy() - 20.0,
+                black(1.0),
+            );
         } else {
             self.t
                 .draw_center(&mut self.g, &label, BTN, b.cx(), b.cy() - 20.0, black(1.0));
         }
         self.draw_ring();
-        let a = if self.home.band == 0 { "Open" } else { "Rescan" };
+        let a = if self.home.band == 0 {
+            "Open"
+        } else {
+            "Rescan"
+        };
         self.hints(&[("A", a)]);
     }
 

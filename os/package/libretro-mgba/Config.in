@@ -1,0 +1,4 @@
+config BR2_PACKAGE_LIBRETRO_MGBA
+	bool "libretro-mgba"
+	help
+	  The mGBA core for ora (Game Boy Advance), from libretro's mgba.

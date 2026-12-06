@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBRETRO_GAMBATTE
+	bool "libretro-gambatte"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  The Gambatte (Game Boy) core for ora, from libretro's gambatte-libretro.
+
+comment "libretro-gambatte needs a toolchain with C++"
+	depends on !BR2_INSTALL_LIBSTDCPP

@@ -1,0 +1,68 @@
+#!/bin/sh
+# Routes sound to the speakers and the headphone jack, with the mixer settings of the
+# Retroid Pocket UCM files ROCKNIX ships (alsa-ucm-conf's sm8250 HiFi-RP.conf and the
+# codec sequences it includes). Everything plays through ALSA device 0 (MultiMedia1).
+#
+# What it did, and every control the card has, goes to /boot/logs/sound.txt.
+
+[ "$1" = start ] || exit 0
+
+(
+	# The card appears once the audio DSP is up (S30dsp).
+	i=0
+	while [ ! -e /dev/snd/controlC0 ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i + 1)); done
+	cat /proc/asound/cards
+
+	set_ctl() {
+		amixer -q -c 0 cset "name=$1" "$2" || echo "sound: couldn't set '$1' to $2"
+	}
+
+	# MultiMedia1 to both the headphone codec (RX) and the speaker amps (WSA).
+	set_ctl 'RX_CODEC_DMA_RX_0 Audio Mixer MultiMedia1' 1
+	set_ctl 'WSA_CODEC_DMA_RX_0 Audio Mixer MultiMedia1' 1
+
+	# Speakers: the WSA macro, then the two WSA881x amps.
+	set_ctl 'WSA RX0 MUX' AIF1_PB
+	set_ctl 'WSA RX1 MUX' AIF1_PB
+	set_ctl 'WSA_RX0 INP0' RX0
+	set_ctl 'WSA_RX1 INP0' RX1
+	set_ctl 'WSA_RX0 Digital Volume' 120
+	set_ctl 'WSA_RX1 Digital Volume' 120
+	for s in SpkrLeft SpkrRight; do
+		set_ctl "$s COMP Switch" 1
+		set_ctl "$s BOOST Switch" 1
+		set_ctl "$s DAC Switch" 1
+		set_ctl "$s VISENSE Switch" 0
+		set_ctl "$s PA Volume" 12
+	done
+
+	# Headphones: the RX macro, then the WCD938x codec.
+	set_ctl 'RX_RX0 Digital Volume' 84
+	set_ctl 'RX_RX1 Digital Volume' 84
+	set_ctl 'RX_COMP1 Switch' 0
+	set_ctl 'RX_COMP2 Switch' 0
+	set_ctl 'RX_HPH PWR Mode' LOHIFI
+	set_ctl 'RX_MACRO RX0 MUX' AIF1_PB
+	set_ctl 'RX_MACRO RX1 MUX' AIF1_PB
+	set_ctl 'RX INT0_1 MIX1 INP0' RX0
+	set_ctl 'RX INT1_1 MIX1 INP0' RX1
+	set_ctl 'RX INT0 DEM MUX' CLSH_DSM_OUT
+	set_ctl 'RX INT1 DEM MUX' CLSH_DSM_OUT
+	set_ctl 'HPHL_RDAC Switch' 1
+	set_ctl 'HPHR_RDAC Switch' 1
+	set_ctl 'HPHL Switch' 1
+	set_ctl 'HPHR Switch' 1
+	set_ctl 'HPHL_COMP Switch' 0
+	set_ctl 'HPHR_COMP Switch' 0
+	set_ctl 'CLSH Switch' 1
+	set_ctl 'LO Switch' 1
+	set_ctl 'RX HPH Mode' CLS_H_LOHIFI
+	set_ctl 'HPHL Volume' 20
+	set_ctl 'HPHR Volume' 20
+
+	echo
+	aplay -l
+	echo
+	amixer -c 0 contents
+) > /boot/logs/sound.txt 2>&1 &
+exit 0

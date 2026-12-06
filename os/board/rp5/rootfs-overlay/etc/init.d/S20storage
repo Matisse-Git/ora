@@ -33,5 +33,6 @@ fi
 
 ORA=$(findfs LABEL=ORA 2>/dev/null) &&
 	mount -t exfat -o rw,noatime,iocharset=utf8,umask=0 "$ORA" /ora &&
-	mkdir -p /ora/games /ora/saves /ora/bios
+	for c in nes snes gb gba genesis ps1 n64; do mkdir -p /ora/games/$c; done &&
+	mkdir -p /ora/saves /ora/bios
 exit 0

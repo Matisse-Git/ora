@@ -54,6 +54,10 @@ pub struct Input {
     held: Option<(Button, Instant, Instant)>,
     /// Stick directions currently pushed, so they act like D-pad presses.
     stick: [bool; 4],
+    /// Every button held right now, as bits of `Button as u16`.
+    down: u16,
+    /// Left stick x, y, right stick x, y.
+    axes: [i16; 4],
 }
 
 fn key(k: Keycode) -> Option<Button> {
@@ -103,10 +107,13 @@ impl Input {
             pads: Vec::new(),
             held: None,
             stick: [false; 4],
+            down: 0,
+            axes: [0; 4],
         }
     }
 
     fn down(&mut self, b: Button, now: Instant, out: &mut Vec<Press>) {
+        self.down |= 1 << b as u16;
         out.push(Press { b, repeat: false });
         if b.repeats() {
             self.held = Some((b, now, now));
@@ -114,6 +121,7 @@ impl Input {
     }
 
     fn up(&mut self, b: Button) {
+        self.down &= !(1 << b as u16);
         if matches!(self.held, Some((h, _, _)) if h == b) {
             self.held = None;
         }
@@ -157,6 +165,16 @@ impl Input {
             }
             Event::ControllerAxisMotion { axis, value, .. } => {
                 let v = *value as f32 / 32767.0;
+                let i = match axis {
+                    Axis::LeftX => Some(0),
+                    Axis::LeftY => Some(1),
+                    Axis::RightX => Some(2),
+                    Axis::RightY => Some(3),
+                    _ => None,
+                };
+                if let Some(i) = i {
+                    self.axes[i] = *value;
+                }
                 let trig = |v: f32| v > 0.5;
                 match axis {
                     Axis::TriggerLeft | Axis::TriggerRight => {
@@ -165,7 +183,7 @@ impl Input {
                         } else {
                             Button::R2
                         };
-                        let was = matches!(self.held, Some((h, _, _)) if h == b);
+                        let was = self.down & (1 << b as u16) != 0;
                         if trig(v) && !was {
                             self.down(b, now, out);
                         } else if v < 0.3 && was {
@@ -193,6 +211,39 @@ impl Input {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// What a game sees: the buttons held, in libretro's RetroPad layout. The face buttons
+    /// keep their positions, so the bottom one (ora's A) is the RetroPad's B. Home is left
+    /// out: it opens the Quick menu.
+    pub fn retro_pad(&self) -> crate::retro::Pad {
+        use crate::retro::joy;
+        let map = [
+            (Button::Up, joy::UP),
+            (Button::Down, joy::DOWN),
+            (Button::Left, joy::LEFT),
+            (Button::Right, joy::RIGHT),
+            (Button::A, joy::B),
+            (Button::B, joy::A),
+            (Button::X, joy::Y),
+            (Button::Y, joy::X),
+            (Button::L1, joy::L),
+            (Button::R1, joy::R),
+            (Button::L2, joy::L2),
+            (Button::R2, joy::R2),
+            (Button::Start, joy::START),
+            (Button::Select, joy::SELECT),
+        ];
+        let mut buttons = 0;
+        for (b, bit) in map {
+            if self.down & (1 << b as u16) != 0 {
+                buttons |= bit;
+            }
+        }
+        crate::retro::Pad {
+            buttons,
+            sticks: self.axes,
         }
     }
 

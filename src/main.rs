@@ -6,6 +6,11 @@
 //! Debug keys: F3 battery saver, F4 a 5% battery, F11 fullscreen. `--empty` starts with an
 //! empty library.
 //!
+//! Games: `--games <dir>` scans `<dir>/<console id>/` (nes, snes, gb, gba, genesis, ps1, n64)
+//! instead of the made-up library, with saves in `--saves <dir>`. Cores come from
+//! `--cores <dir>`, or `--core <file>` runs every game in one core; `--bios <dir>` holds BIOS
+//! files. On the handheld these default to the ORA partition and `/usr/lib/libretro`.
+//!
 //! For screenshots without a person at the keys:
 //! `ora --1x --press Down,Right,A --shot out.png` presses each button 300 ms apart once
 //! the splash is done, waits for everything to settle, saves the frame and quits.
@@ -18,6 +23,7 @@ mod gfx;
 mod input;
 mod model;
 mod platform;
+mod retro;
 mod text;
 mod ui;
 mod vector;
@@ -53,6 +59,30 @@ fn main() -> Result<(), String> {
     let shot = arg("--shot");
     let at = arg("--at").and_then(|s| s.parse::<u64>().ok());
     let empty = args.iter().any(|a| a == "--empty");
+    // Games, saves and BIOS files live on the card's ORA partition on the handheld.
+    let ora = |sub: &str| device.then(|| PathBuf::from("/ora").join(sub));
+    let games = arg("--games").map(PathBuf::from).or_else(|| ora("games"));
+    let saves = arg("--saves").map(PathBuf::from).or_else(|| ora("saves"));
+    let emu = ui::Emu {
+        cores: arg("--cores")
+            .map(PathBuf::from)
+            .or_else(|| device.then(|| PathBuf::from("/usr/lib/libretro"))),
+        force: arg("--core").map(PathBuf::from),
+        system: arg("--bios")
+            .map(PathBuf::from)
+            .or_else(|| ora("bios"))
+            .unwrap_or_else(|| PathBuf::from(".")),
+    };
+    let model = if empty {
+        model::Model::empty()
+    } else if let Some(games) = &games {
+        let saves = saves
+            .clone()
+            .unwrap_or_else(|| games.join("..").join("saves"));
+        model::Model::scan(games, &saves)
+    } else {
+        model::Model::fake()
+    };
     let mut script: Vec<Step> = arg("--press")
         .map(|s| s.split(',').filter_map(parse_step).collect())
         .unwrap_or_default();
@@ -63,6 +93,10 @@ fn main() -> Result<(), String> {
     let sdl = sdl2::init()?;
     let video = sdl.video()?;
     let gc = sdl.game_controller()?;
+    let audio = sdl
+        .audio()
+        .map_err(|e| eprintln!("ora: no sound: {e}"))
+        .ok();
     let (w, h) = if device {
         // The panel's own size: the RP5's is 1080×1920, mounted sideways.
         video
@@ -101,7 +135,7 @@ fn main() -> Result<(), String> {
 
     let g = gfx::Gfx::new(canvas, rotate);
     let assets = assets::Assets::new(assets_root());
-    let mut app = ui::App::new(g, assets, empty);
+    let mut app = ui::App::new(g, assets, model, emu, audio);
     let mut input = input::Input::new(gc);
     let mut events = sdl.event_pump()?;
     let mut presses = Vec::new();
@@ -176,6 +210,7 @@ fn main() -> Result<(), String> {
         for p in presses.drain(..) {
             app.press(p);
         }
+        app.pad = input.retro_pad();
         let dt = (now - last).as_secs_f32().min(0.05);
         last = now;
         busy = app.update(dt, input.repeating());

@@ -91,3 +91,9 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] `logs/ora.txt`, `wifi.txt`, `sound.txt`, `dmesg.txt` are still written
 - [ ] Add games over Wi-Fi still opens from a PC browser (networking without ifupdown)
 - [ ] `logs/idle.txt`: no `syslogd`, `klogd`, `crond` or `ntpd` in the process list
+
+## Batch 7 — bring-up logs switch
+
+- [ ] Normal boot: `wifi.txt` still has the `--- wpa_cli status` part, `sound.txt` the mixer
+      dump, and `dmesg.txt`/`input.txt` appear (the switch is on by default)
+- [ ] Boot log entry: the same logs, and the boot messages stay up a few seconds

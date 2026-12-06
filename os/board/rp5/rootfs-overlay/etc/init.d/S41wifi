@@ -7,6 +7,7 @@
 
 CONF=/ora/system/wpa_supplicant.conf
 LOG=/boot/logs/wifi.txt
+. /usr/lib/ora/diagnostics.sh
 
 case "$1" in
 start) ip link set lo up ;;
@@ -63,6 +64,7 @@ esac
 	ls -l /var/run/wpa_supplicant 2>&1
 	# Keeps asking for an address in the background, every 10 s until there is one.
 	udhcpc -i "$IF" -b -A 10 -x hostname:ora >/dev/null 2>&1
+	diagnostics || exit 0
 	# What the card did and what it sees, for a look on a PC.
 	sleep 15
 	echo "--- rfkill"

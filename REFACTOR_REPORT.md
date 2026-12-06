@@ -284,3 +284,17 @@ Kept: `S01seedrng`, `S02sysctl`, `S11modules`, `S30dbus-daemon` (BlueZ and bluea
 
 Checked: nothing here builds on a PC; the next CI image build is the check, and its file list
 must show no `S01syslogd`, `S02klogd`, `S50crond` or `S40network`. Hardware: in the checklist.
+
+### Batch 7 — Bring-up logs behind one switch
+
+`/usr/lib/ora/diagnostics.sh` decides whether the bring-up logs are written: `wifi.txt`'s
+status and scan dump (P-04), `sound.txt`'s `aplay -l` and full mixer dump (P-05), and
+`ora-session`'s 20 s `dmesg.txt`/`input.txt` (P-06). They are written with the "boot log"
+entry (`ora.debug`) and, **for now, always** (`ALWAYS=yes`, your call while you test). Turning
+them off later is that one line. What each script did (sound controls that failed, Wi-Fi
+interface found or not) and `idle.txt` are written either way.
+
+P-08 `wpa_cli` and P-09 `aplay` stay: the diagnostics still use them.
+
+Checked: `sh -n` on every changed script; the switch tested with and without `ora.debug`
+and `ALWAYS`. The CI image build and the hardware are the real checks.

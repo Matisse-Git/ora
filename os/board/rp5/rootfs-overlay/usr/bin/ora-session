@@ -4,6 +4,7 @@
 
 LOGS=/boot/logs
 [ -d "$LOGS" ] || LOGS=/tmp
+. /usr/lib/ora/diagnostics.sh
 export HOME=/root
 export SDL_VIDEODRIVER=kmsdrm
 export SDL_AUDIODRIVER=alsa
@@ -17,7 +18,7 @@ mkdir -p "$XDG_CACHE_HOME"
 
 : > "$LOGS/ora.txt"
 # The kernel log and the input devices, once boot has settled.
-(
+diagnostics && (
 	sleep 20
 	dmesg > "$LOGS/dmesg.txt"
 	{

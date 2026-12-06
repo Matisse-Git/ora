@@ -3,9 +3,10 @@
 # Retroid Pocket UCM files ROCKNIX ships (alsa-ucm-conf's sm8250 HiFi-RP.conf and the
 # codec sequences it includes). Everything plays through ALSA device 0 (MultiMedia1).
 #
-# What it did, and every control the card has, goes to /boot/logs/sound.txt.
+# What it did goes to /boot/logs/sound.txt; with diagnostics, every control the card has too.
 
 [ "$1" = start ] || exit 0
+. /usr/lib/ora/diagnostics.sh
 
 (
 	# The card appears once the audio DSP is up (S30dsp).
@@ -60,6 +61,7 @@
 	set_ctl 'HPHL Volume' 20
 	set_ctl 'HPHR Volume' 20
 
+	diagnostics || exit 0
 	echo
 	aplay -l
 	echo

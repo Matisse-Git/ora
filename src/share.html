@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ora · Add games</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: #fff;
+    font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(120% 80% at 20% 0%, #14204a 0%, #05070f 55%, #000 100%) fixed;
+    display: flex; justify-content: center; padding: 48px 20px;
+  }
+  main { width: 100%; max-width: 640px; }
+  h1 { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 28px; }
+  .glass {
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 28px; backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  }
+  .row { display: flex; align-items: center; gap: 16px; padding: 18px 24px; }
+  .row label { flex: 1; font-weight: 600; }
+  select {
+    font: inherit; color: #fff; background: rgba(255,255,255,0.12); border: 0;
+    border-radius: 999px; padding: 10px 18px; font-weight: 600;
+  }
+  select:focus-visible, .drop:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .drop {
+    margin-top: 16px; padding: 56px 24px; text-align: center; cursor: pointer;
+    border-radius: 28px; border: 2px dashed rgba(255,255,255,0.22);
+    transition: background .15s, border-color .15s;
+  }
+  .drop.over { background: rgba(255,255,255,0.10); border-color: #fff; }
+  .drop b { display: block; font-size: 22px; margin-bottom: 4px; }
+  .drop span { color: rgba(255,255,255,0.6); }
+  input[type=file] { display: none; }
+  ul { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 10px; }
+  li { padding: 16px 24px; }
+  .top { display: flex; gap: 12px; align-items: baseline; }
+  .name { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { color: rgba(255,255,255,0.6); font-size: 15px; white-space: nowrap; }
+  .bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.14); margin-top: 12px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: #fff; transition: width .15s; }
+  li.ok .bar i { background: #fff; }
+  li.err .meta { color: #ff6a5c; }
+  li.err .bar i { background: #ff6a5c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Add games to ora</h1>
+  <div class="glass row">
+    <label for="to">Send to</label>
+    <select id="to">
+      <option value="auto">Find by file type</option>
+      {{TARGETS}}
+    </select>
+  </div>
+  <label class="drop glass" id="drop" tabindex="0">
+    <b>Choose files</b>
+    <span>or drop them here</span>
+    <input type="file" id="files" multiple>
+  </label>
+  <ul id="list"></ul>
+</main>
+<script>
+const EXT = {
+  nes: "nes", fds: "nes", unf: "nes", unif: "nes",
+  sfc: "snes", smc: "snes",
+  gb: "gb", gbc: "gb",
+  gba: "gba",
+  md: "genesis", gen: "genesis", smd: "genesis",
+  cue: "ps1", chd: "ps1", pbp: "ps1", m3u: "ps1",
+  n64: "n64", z64: "n64", v64: "n64",
+};
+const to = document.getElementById("to");
+const list = document.getElementById("list");
+const drop = document.getElementById("drop");
+const input = document.getElementById("files");
+const known = new Set([...to.options].map(o => o.value));
+const queue = [];
+let busy = false;
+
+function size(b) {
+  if (b < 1e6) return Math.max(1, Math.round(b / 1e3)) + " KB";
+  if (b < 1e9) return Math.round(b / 1e6) + " MB";
+  return (b / 1e9).toFixed(1) + " GB";
+}
+
+// Where a file goes: the picked console, or by its type. A .bin is a disc track when a
+// .cue came with it, otherwise a Mega Drive game.
+function where(file, batch) {
+  if (to.value !== "auto") return to.value;
+  const ext = file.name.split(".").pop().toLowerCase();
+  if (ext === "bin") {
+    return batch.some(f => f.name.toLowerCase().endsWith(".cue")) ? "ps1" : "genesis";
+  }
+  const c = EXT[ext];
+  return c && known.has(c) ? c : null;
+}
+
+function add(files) {
+  const batch = [...files];
+  for (const f of batch) {
+    const li = document.createElement("li");
+    li.className = "glass";
+    li.innerHTML = '<div class="top"><span class="name"></span><span class="meta"></span></div><div class="bar"><i></i></div>';
+    li.querySelector(".name").textContent = f.name;
+    const dest = where(f, batch);
+    const meta = li.querySelector(".meta");
+    list.prepend(li);
+    if (!dest) {
+      li.classList.add("err");
+      meta.textContent = "Pick a console for this file";
+      continue;
+    }
+    meta.textContent = "Waiting · " + size(f.size);
+    queue.push({ f, dest, li });
+  }
+  next();
+}
+
+function next() {
+  if (busy || !queue.length) return;
+  busy = true;
+  const { f, dest, li } = queue.shift();
+  const meta = li.querySelector(".meta");
+  const bar = li.querySelector(".bar i");
+  const x = new XMLHttpRequest();
+  x.open("PUT", "/upload?to=" + encodeURIComponent(dest) + "&name=" + encodeURIComponent(f.name));
+  x.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const p = e.loaded / e.total;
+    bar.style.width = (p * 100).toFixed(1) + "%";
+    meta.textContent = Math.floor(p * 100) + "% · " + size(f.size);
+  };
+  const done = ok => {
+    li.classList.add(ok ? "ok" : "err");
+    bar.style.width = "100%";
+    meta.textContent = ok ? "Added" : "Didn't arrive";
+    busy = false;
+    next();
+  };
+  x.onload = () => done(x.status === 200);
+  x.onerror = () => done(false);
+  x.send(f);
+}
+
+input.addEventListener("change", () => { add(input.files); input.value = ""; });
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") input.click(); });
+for (const t of ["dragenter", "dragover"]) drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); });
+for (const t of ["dragleave", "drop"]) drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); });
+drop.addEventListener("drop", e => add(e.dataTransfer.files));
+</script>
+</body>
+</html>

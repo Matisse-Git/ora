@@ -30,6 +30,7 @@ pub enum Overlay {
     Sheet(Sheet),
     Keys(Keys),
     Alert(Alert),
+    AddGames(super::addgames::AddGames),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,6 +40,8 @@ pub enum SheetFor {
     Power,
     /// The network in `App::net_sheet`.
     Network,
+    /// Setting the date and time by hand.
+    Clock,
 }
 
 pub struct Sheet {
@@ -205,6 +208,7 @@ impl App {
     pub(super) fn overlay_press(&mut self, p: Press) {
         match &mut self.ov {
             Some(Overlay::Keys(_)) => self.keys_press(p),
+            Some(Overlay::AddGames(_)) => self.add_games_press(p),
             Some(Overlay::Alert(a)) => match p.b {
                 Button::Up if a.focus > 0 => a.focus = 0,
                 Button::Down if a.focus == 0 => a.focus = 1,
@@ -258,6 +262,7 @@ impl App {
                             Outcome::Changed => self.sheet_changed(id, i, on),
                             Outcome::Activate => self.sheet_activate(id, what),
                             Outcome::Bump(b) => self.bump(b),
+                            Outcome::Step(d) => self.sheet_step(id, d),
                             Outcome::None => {}
                         }
                     }
@@ -265,6 +270,54 @@ impl App {
                 }
             }
             None => {}
+        }
+    }
+
+    /// Date and time: the cards, as the clock is now.
+    fn clock_cards(&self) -> Vec<Card> {
+        let now = crate::platform::now();
+        let hour = if self.settings.clock24() {
+            now.format("%H").to_string()
+        } else {
+            now.format("%-I %p").to_string()
+        };
+        vec![
+            Card::stepper(Id::SetDate, "Date", &now.format("%a %-d %b %Y").to_string()),
+            Card::stepper(Id::SetHour, "Hour", &hour),
+            Card::stepper(Id::SetMinute, "Minute", &now.format("%M").to_string()),
+        ]
+    }
+
+    pub(super) fn clock_sheet(&mut self) {
+        let cards = self.clock_cards();
+        self.sheet_open(SheetFor::Clock, "Date and time", cards);
+    }
+
+    /// Left and Right on the date and time: moves the clock by a day, an hour or a minute.
+    fn sheet_step(&mut self, id: Id, d: i32) {
+        let unit = match id {
+            Id::SetDate => 86_400,
+            Id::SetHour => 3_600,
+            Id::SetMinute => 60,
+            _ => return,
+        };
+        crate::platform::adjust_time(unit * d as i64);
+        self.clock = self.clock_text();
+        self.clock_sheet_refresh();
+    }
+
+    /// Keeps the date and time sheet's values in step with the clock.
+    fn clock_sheet_refresh(&mut self) {
+        let fresh = self.clock_cards();
+        if let Some(Overlay::Sheet(s)) = &mut self.ov {
+            if s.what != SheetFor::Clock {
+                return;
+            }
+            for (c, f) in s.cards.iter_mut().zip(fresh) {
+                if let (Kind::Step { value }, Kind::Step { value: v }) = (&mut c.kind, f.kind) {
+                    *value = v;
+                }
+            }
         }
     }
 
@@ -334,6 +387,7 @@ impl App {
     pub(super) fn overlay_update(&mut self) {
         match &self.ov {
             Some(Overlay::Keys(_)) => self.keys_update(),
+            Some(Overlay::AddGames(_)) => self.add_games_update(),
             Some(Overlay::Alert(a)) => {
                 let (_, b) = alert_rects();
                 self.lifts.focus(Some(60_000 + a.focus as u32));
@@ -343,6 +397,9 @@ impl App {
                 let (_, rects) = s.layout();
                 self.lifts.focus(None);
                 self.ring_target = rects.get(s.focus).copied();
+                if s.what == SheetFor::Clock {
+                    self.clock_sheet_refresh();
+                }
             }
             None => {}
         }
@@ -350,7 +407,7 @@ impl App {
 
     pub(super) fn overlay_step(&mut self, dt: f32) -> bool {
         let now = self.now;
-        let mut busy = self.keys_step();
+        let mut busy = self.keys_step() || self.add_games_step();
         if let Some(Overlay::Sheet(s)) = &mut self.ov {
             for c in s.cards.iter_mut() {
                 busy |= c.step(dt, now);
@@ -368,6 +425,7 @@ impl App {
         let base = self.g.alpha;
         match &ov {
             Overlay::Keys(k) => self.keys_draw(k, rise),
+            Overlay::AddGames(a) => self.add_games_draw(a, rise),
             Overlay::Alert(a) => self.alert_draw(a, rise),
             Overlay::Sheet(s) => {
                 let (top, rects) = s.layout();

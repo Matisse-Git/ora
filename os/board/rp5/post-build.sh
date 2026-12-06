@@ -27,5 +27,12 @@ copy 'ath11k/QCA6390/hw2.0/*.bin'
 copy 'qca/htbtfw20.tlv'
 copy 'qca/htnv20.bin'
 
+# Which build this is, for Settings and software updates: the number of commits on
+# main, which both image workflows share (ORA_BUILD and ORA_COMMIT can say otherwise).
+REPO=$(cd "$(dirname "$0")/../../.." && pwd)
+build=${ORA_BUILD:-$(git -C "$REPO" rev-list --count HEAD 2>/dev/null || echo 0)}
+commit=${ORA_COMMIT:-$(git -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo "")}
+printf 'build=%s\ncommit=%s\n' "$build" "$commit" > "$TARGET_DIR/etc/ora-release"
+
 # Nothing logs in, and nothing should start a console on the screen.
 rm -f "$TARGET_DIR/etc/init.d/S50getty"

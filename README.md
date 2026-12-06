@@ -107,8 +107,13 @@ settle, saves the frame and quits.
 - **Settings**
   - Display, Sound, Wi-Fi, Controls, Storage and System on L1 / R1, with a sliding tab pill.
   - Display: brightness, dim screen, sleep, battery percentage. Sound: volume. Controls:
-    whether the stick moves focus, and its dead zone. Storage: the card's free space, rescan.
-    System: console names by region, time zone, versions.
+    whether the stick moves focus, and its dead zone. Storage: the card's free space, adding
+    games over Wi-Fi, rescan. System: console names by region, time zone, 24-hour clock, the
+    date and time by hand, software update, versions.
+  - Add games over Wi-Fi: a sheet with a QR code and address; the page it serves sends files
+    into the right console's folder, with progress on both ends.
+  - Software update: checks GitHub's releases once online, downloads into the other system
+    partition, then asks for a restart. On Windows the check is real and the install acted out.
   - Wi-Fi: networks in range (strongest first, saved ones joined without a password), the
     password keyboard (A types, B deletes, X changes case, Y shows the password, Start joins),
     hidden networks by name, and Forget. On Windows the networks are made up: eight characters
@@ -131,7 +136,8 @@ settle, saves the frame and quits.
   - Power: sleep, restart, turn off. On the handheld these suspend, reboot and power off,
     after writing the game's Resume point.
 - **Small states**
-  - Low battery alert at 5% (not while charging), the empty library with Rescan, loading,
+  - Low battery alert at 5% (not while charging), the empty library with Add games (Y
+    rescans), loading,
     sleep, the volume bar and toasts.
 - **Power and idle**
   - The power key sleeps, held it opens Power. The screen dims and then sleeps after the
@@ -151,7 +157,7 @@ A real library gets the same painted art until there is box art.
 ## Not yet
 
 - **Interface:** the light theme, button maps, Bluetooth, and touch.
-- **Device:** Wi-Fi, sleep and sound are built but not yet tried on the RP5.
+- **Device:** Wi-Fi, sleep, updates and adding games are built but not yet tried on the RP5.
 - **Games:** box art, core options, multi-disc switching, OpenGL cores (so N64), and switching
   between speakers and headphones.
 
@@ -174,9 +180,11 @@ A real library gets the same painted art until there is box art.
 | `src/anim.rs` | Springs and fades |
 | `src/input.rs` | Buttons from a keyboard or controller, and D-pad repeat |
 | `src/model.rs` | The library: scanned from a folder, or made up |
-| `src/platform.rs` | The machine: battery, brightness, suspend, power, storage, time zone |
+| `src/platform.rs` | The machine: battery, brightness, suspend, power, storage, the clock |
 | `src/wifi.rs` | Wi-Fi through wpa_supplicant's control socket, on its own thread |
 | `src/store.rs` | `ora.conf` and `library.txt` |
+| `src/share.rs`, `share.html` | The page that adds games over Wi-Fi |
+| `src/update.rs` | Software updates from GitHub releases, into the other system partition |
 | `src/retro.rs` | The libretro frontend: loads a core and runs it a frame at a time |
 | `tools/testcore/` | A tiny libretro core for trying the frontend |
 | `os/` | The Buildroot tree for the RP5 image ([os/README.md](os/README.md)) |

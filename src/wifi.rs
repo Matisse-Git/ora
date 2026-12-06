@@ -28,6 +28,8 @@ pub enum Failed {
 pub struct State {
     /// wpa_supplicant is running: there is Wi-Fi hardware and it started.
     pub available: bool,
+    /// No Wi-Fi hardware turned up, even after loading its driver.
+    pub missing: bool,
     pub on: bool,
     /// Networks in range, strongest first. Each name once.
     pub nets: Vec<Net>,
@@ -174,6 +176,117 @@ mod linux {
     use std::path::PathBuf;
 
     const CTRL: &str = "/var/run/wpa_supplicant/wlan0";
+    const CONF: &str = "/ora/system/wpa_supplicant.conf";
+
+    /// A process called `name` is running.
+    fn running(name: &str) -> bool {
+        std::fs::read_dir("/proc").is_ok_and(|d| {
+            d.flatten().any(|e| {
+                std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == name)
+            })
+        })
+    }
+
+    fn sh(cmd: &str, args: &[&str]) -> bool {
+        match std::process::Command::new(cmd).args(args).output() {
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                if !err.trim().is_empty() {
+                    eprintln!("ora: Wi-Fi: {cmd}: {}", err.trim());
+                }
+                o.status.success()
+            }
+            Err(e) => {
+                eprintln!("ora: Wi-Fi: can't run {cmd}: {e}");
+                false
+            }
+        }
+    }
+
+    /// Brings Wi-Fi up when the boot script (S41wifi) didn't: loads the driver, waits for
+    /// wlan0, then starts wpa_supplicant and udhcpc. Each step is logged once.
+    pub struct Bring {
+        since: Instant,
+        modprobed: bool,
+        last_start: Option<Instant>,
+        said: String,
+    }
+
+    impl Bring {
+        pub fn new() -> Bring {
+            Bring {
+                since: Instant::now(),
+                modprobed: false,
+                last_start: None,
+                said: String::new(),
+            }
+        }
+
+        fn say(&mut self, s: &str) {
+            if self.said != s {
+                eprintln!("ora: Wi-Fi: {s}");
+                self.said = s.to_string();
+            }
+        }
+
+        /// Returns true when the hardware hasn't turned up after 40 s.
+        pub fn step(&mut self) -> bool {
+            if !std::path::Path::new("/sys/class/net/wlan0").exists() {
+                if !self.modprobed && self.since.elapsed() > Duration::from_secs(8) {
+                    self.modprobed = true;
+                    self.say("no wlan0 yet, loading ath11k_pci");
+                    sh("modprobe", &["ath11k_pci"]);
+                }
+                if self.since.elapsed() > Duration::from_secs(40) {
+                    self.say("no wlan0 after 40 s: no Wi-Fi hardware, or its firmware didn't load");
+                    return true;
+                }
+                return false;
+            }
+            if std::path::Path::new(CTRL).exists() {
+                self.say("wpa_supplicant's socket is there, connecting");
+                return false;
+            }
+            let recent = self
+                .last_start
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(10));
+            if recent || self.since.elapsed() < Duration::from_secs(6) {
+                return false;
+            }
+            self.last_start = Some(Instant::now());
+            let conf = if std::path::Path::new("/ora/system").is_dir() {
+                CONF
+            } else {
+                "/tmp/wpa_supplicant.conf"
+            };
+            let has_ctrl = std::fs::read_to_string(conf)
+                .is_ok_and(|c| c.contains("ctrl_interface="));
+            if !has_ctrl {
+                let old = std::fs::read_to_string(conf).unwrap_or_default();
+                let _ = std::fs::write(
+                    conf,
+                    format!("ctrl_interface=/var/run/wpa_supplicant
+update_config=1
+{old}"),
+                );
+            }
+            sh("ip", &["link", "set", "wlan0", "up"]);
+            if running("wpa_supplicant") {
+                self.say("wpa_supplicant runs but has no socket; starting it again");
+                sh("killall", &["wpa_supplicant"]);
+                std::thread::sleep(Duration::from_millis(500));
+            } else {
+                self.say("wlan0 is there, starting wpa_supplicant");
+            }
+            if !sh("wpa_supplicant", &["-B", "-i", "wlan0", "-D", "nl80211", "-c", conf]) {
+                self.say("wpa_supplicant didn't start");
+            }
+            if !running("udhcpc") {
+                sh("udhcpc", &["-i", "wlan0", "-b", "-A", "10", "-x", "hostname:ora"]);
+            }
+            false
+        }
+    }
 
     struct Ctrl {
         sock: UnixDatagram,
@@ -347,6 +460,7 @@ mod linux {
             }
         };
         radio(on);
+        let mut bring = Bring::new();
         let mut ctrl: Option<Ctrl> = None;
         let mut last_status = Instant::now() - Duration::from_secs(10);
         let mut last_try = Instant::now() - Duration::from_secs(10);
@@ -361,9 +475,13 @@ mod linux {
             };
             if ctrl.is_none() && last_try.elapsed() > Duration::from_secs(2) {
                 last_try = Instant::now();
+                let missing = bring.step();
                 ctrl = Ctrl::open();
                 let ok = ctrl.is_some();
-                set(&mut |s| s.available = ok);
+                set(&mut |s| {
+                    s.available = ok;
+                    s.missing = missing && !ok;
+                });
                 if ok {
                     eprintln!("ora: Wi-Fi is ready");
                 }

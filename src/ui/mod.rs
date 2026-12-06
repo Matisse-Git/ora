@@ -4,6 +4,7 @@
 mod cards;
 mod detail;
 mod home;
+mod addgames;
 mod keys;
 mod library;
 mod overlay;
@@ -167,6 +168,16 @@ pub struct App {
     net_at: Instant,
     /// The network the network sheet is about.
     net_sheet: String,
+    /// Software updates.
+    updater: crate::update::Updater,
+    /// When the last update check started, and the build already announced.
+    update_checked: Option<Instant>,
+    update_told: u32,
+    /// Since when ora has been on a network with an address: going online sets the clock,
+    /// and checks for updates a little later.
+    online_since: Option<Instant>,
+    /// When the hardware clock's offset was last saved.
+    offset_saved: Instant,
     /// Where the emulators are.
     emu: Emu,
     audio: Option<sdl2::AudioSubsystem>,
@@ -264,7 +275,7 @@ impl App {
             toast: None,
             toast_prev: None,
             toast_fade: Fade::new(0.0, 150.0, 180.0),
-            clock: platform::clock(),
+            clock: platform::clock(conf.flag("clock_24h", false)),
             battery: platform::battery(),
             last_poll: now,
             conf,
@@ -273,6 +284,11 @@ impl App {
             wifi,
             net_at: now,
             net_sheet: String::new(),
+            updater: crate::update::Updater::new(),
+            update_checked: None,
+            update_told: 0,
+            online_since: None,
+            offset_saved: now,
             emu,
             audio,
             pad: Default::default(),
@@ -510,12 +526,17 @@ impl App {
         let mut busy = self.a.poll(&self.g);
         if self.now - self.last_poll > Duration::from_secs(5) {
             self.last_poll = self.now;
-            self.clock = platform::clock();
+            self.clock = self.clock_text();
             self.battery = platform::battery();
+        }
+        if self.now - self.offset_saved > Duration::from_secs(60) {
+            self.offset_saved = self.now;
+            platform::save_clock_offset();
         }
         if self.now - self.net_at > Duration::from_millis(250) {
             self.net_at = self.now;
             self.net = self.wifi.state();
+            self.online_check();
         }
         if self.conf_dirty.is_some_and(|t| self.now - t > Duration::from_secs(1)) {
             self.save_now();
@@ -1068,8 +1089,47 @@ impl App {
         self.sleep_fade.set(false);
         self.brightness_apply();
         // The clock and battery moved on while asleep.
-        self.clock = platform::clock();
+        self.clock = self.clock_text();
         self.battery = platform::battery();
+    }
+
+    /// The status bar's clock, 24-hour or not as set.
+    fn clock_text(&self) -> String {
+        platform::clock(self.settings.clock24())
+    }
+
+    /// On a network, with an address.
+    fn online(&self) -> bool {
+        self.settings.wifi_on() && self.net.connected.is_some() && self.net.ip.is_some()
+    }
+
+    /// Going online sets the clock from the internet and checks for an update (and again
+    /// every 6 hours online); a new build is announced once.
+    fn online_check(&mut self) {
+        let online = self.online();
+        if !online {
+            self.online_since = None;
+        } else if self.online_since.is_none() {
+            self.online_since = Some(self.now);
+            platform::sync_time();
+        }
+        let due = self
+            .update_checked
+            .is_none_or(|t| self.now - t > Duration::from_secs(6 * 3600));
+        // A little after joining, once the clock is set (the download needs it for TLS).
+        let settled = self
+            .online_since
+            .is_some_and(|t| self.now - t > Duration::from_secs(10));
+        if due && settled && self.splash.is_none() {
+            self.update_checked = Some(self.now);
+            self.updater.check();
+        }
+        if let crate::update::Phase::Available(b) = self.updater.phase() {
+            if b != self.update_told && self.screen != Screen::Game {
+                self.update_told = b;
+                self.toast("Software update available");
+            }
+        }
     }
 }
 

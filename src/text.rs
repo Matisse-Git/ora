@@ -255,6 +255,22 @@ impl Text {
         lines
     }
 
+    /// `s`, cut short with an ellipsis if it is wider than `max_w`.
+    pub fn ellipsize(&mut self, s: &str, st: Style, max_w: f32) -> String {
+        if self.measure(s, st) <= max_w {
+            return s.to_string();
+        }
+        let mut chars: Vec<char> = s.chars().collect();
+        while !chars.is_empty() {
+            chars.pop();
+            let t: String = chars.iter().collect::<String>() + "…";
+            if self.measure(&t, st) <= max_w {
+                return t;
+            }
+        }
+        "…".to_string()
+    }
+
     /// Drops strings that haven't been drawn for a while.
     pub fn end_frame(&mut self) {
         self.frame += 1;

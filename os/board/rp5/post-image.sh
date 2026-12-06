@@ -4,7 +4,8 @@ set -eu
 BOARD_DIR=$(dirname "$0")
 export PATH="$HOST_DIR/bin:$HOST_DIR/sbin:$PATH"
 B="$BINARIES_DIR"
-ROOT=$(sed -n 's/.*partition-uuid = "\(.*\)"/\1/p' "$BOARD_DIR/genimage.cfg")
+# System A's PARTUUID: the first one in genimage.cfg.
+ROOT=$(sed -n 's/.*partition-uuid = "\(.*\)"/\1/p' "$BOARD_DIR/genimage.cfg" | head -n 1)
 
 # The boot partition's files.
 F="$B/boot-files"
@@ -27,6 +28,12 @@ rm -f "$B/boot.vfat"
 truncate -s 256M "$B/boot.vfat"
 mkfs.vfat -F 32 -n ORA-BOOT "$B/boot.vfat" >/dev/null
 mcopy -s -i "$B/boot.vfat" "$F"/* ::/
+
+# Zeros for the start of system B.
+head -c 4194304 /dev/zero > "$B/blank.img"
+
+# The devicetrees as the update carries them (src/update.rs unpacks this onto /boot).
+tar -cf "$B/dtbs.tar" -C "$F" dtbs
 
 rm -rf "$B/genimage.tmp"
 genimage \

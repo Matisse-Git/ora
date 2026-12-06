@@ -1,7 +1,8 @@
 #!/bin/sh
-# Mounts the boot partition at /boot (for logs) and the ORA partition at /ora
-# (games, saves, BIOS files). On first boot ORA doesn't exist yet: it is made
-# here to fill the rest of the card, as exFAT so a PC can read it.
+# Mounts the boot partition at /boot (for logs and updates) and the ORA partition at
+# /ora (games, saves, BIOS files). On first boot ORA doesn't exist yet: it is made
+# here, as partition 4 after the two systems, to fill the rest of the card, as exFAT
+# so a PC can read it.
 
 case "$1" in
 start) ;;
@@ -11,28 +12,32 @@ esac
 
 BOOT=$(findfs LABEL=ORA-BOOT 2>/dev/null) || { echo "storage: no ORA-BOOT partition"; exit 0; }
 case "$BOOT" in
-*[0-9]p[0-9]*) DISK=${BOOT%p*}; P3=${DISK}p3 ;;  # /dev/mmcblk0p1
-*) DISK=${BOOT%%[0-9]*}; P3=${DISK}3 ;;          # /dev/sda1
+*[0-9]p[0-9]*) DISK=${BOOT%p*}; P4=${DISK}p4 ;;  # /dev/mmcblk0p1
+*) DISK=${BOOT%%[0-9]*}; P4=${DISK}4 ;;          # /dev/sda1
 esac
 
 mkdir -p /boot /ora
 mount -t vfat -o rw,noatime,flush,fmask=0022,dmask=0022 "$BOOT" /boot
 mkdir -p /boot/logs
 
-if ! findfs LABEL=ORA >/dev/null 2>&1; then
+# Partition 4 is made once; it is formatted only while it holds no file system, so
+# games are never wiped.
+if [ ! -b "$P4" ]; then
 	echo "storage: making the ORA partition on $DISK"
 	{
-		# Move the backup GPT to the real end of the card, then add partition 3.
+		# Move the backup GPT to the real end of the card, then add partition 4.
 		sgdisk -e "$DISK"
-		sgdisk -n 3:0:0 -t 3:0700 -c 3:ORA "$DISK"
-		partx -a -n 3 "$DISK" || partx -u "$DISK"
-		for i in 1 2 3 4 5 6 7 8 9 10; do [ -b "$P3" ] && break; sleep 0.2; done
-		mkfs.exfat -L ORA "$P3"
+		sgdisk -n 4:0:0 -t 4:0700 -c 4:ORA "$DISK"
+		partx -a -n 4 "$DISK" || partx -u "$DISK"
+		for i in 1 2 3 4 5 6 7 8 9 10; do [ -b "$P4" ] && break; sleep 1; done
 	} > /boot/logs/first-boot.txt 2>&1
 fi
+if [ -b "$P4" ] && ! blkid "$P4" 2>/dev/null | grep -q 'TYPE='; then
+	mkfs.exfat -L ORA "$P4" >> /boot/logs/first-boot.txt 2>&1
+fi
 
-ORA=$(findfs LABEL=ORA 2>/dev/null) &&
-	mount -t exfat -o rw,noatime,iocharset=utf8,umask=0 "$ORA" /ora &&
+[ -b "$P4" ] &&
+	mount -t exfat -o rw,noatime,iocharset=utf8,umask=0 "$P4" /ora &&
 	for c in nes snes gb gba genesis ps1 n64; do mkdir -p /ora/games/$c; done &&
 	mkdir -p /ora/saves /ora/bios
 exit 0

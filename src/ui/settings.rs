@@ -12,6 +12,7 @@ use crate::model::{Model, Sort};
 use crate::platform;
 use crate::store::Conf;
 use crate::text::{self, Style};
+use crate::update::Phase;
 use crate::wifi::{self, Cmd};
 use std::time::{Duration, Instant};
 
@@ -138,11 +139,10 @@ impl SettingsState {
                 &cities,
                 zone_index(conf.get("time_zone")),
             ),
-            Card::info(
-                Id::Info,
-                "Version",
-                &format!("ora {}", env!("CARGO_PKG_VERSION")),
-            ),
+            Card::switch(Id::Clock24, "24-hour clock", conf.flag("clock_24h", false)),
+            Card::link(Id::DateTime, "Date and time", ""),
+            Card::task(Id::Update, "Software update"),
+            Card::info(Id::Info, "Version", &version_text()),
         ];
         let kernel = platform::kernel();
         if !kernel.is_empty() {
@@ -211,6 +211,7 @@ impl SettingsState {
                 if !card.is_empty() {
                     v.push(Card::info(Id::Card, "microSD card", &card));
                 }
+                v.push(Card::link(Id::AddGames, "Add games over Wi-Fi", ""));
                 v.push(Card::action(Id::Rescan, "Rescan games", &games));
                 v
             }),
@@ -246,6 +247,7 @@ impl SettingsState {
         conf.set("dead_zone", self.level(Id::DeadZone));
         conf.set("console_names", self.choice(Id::ConsoleNames));
         conf.set("time_zone", self.time_zone());
+        conf.set_flag("clock_24h", self.clock24());
     }
 
     /// The Wi-Fi tab from the Wi-Fi thread's state: the switch, then the networks.
@@ -263,8 +265,9 @@ impl SettingsState {
         });
         list.truncate(MAX_NETS);
         let shown = format!(
-            "{on} {} {:?} {:?} {}",
+            "{on} {} {} {:?} {:?} {}",
             st.available,
+            st.missing,
             st.connected,
             st.joining,
             list.iter()
@@ -283,7 +286,9 @@ impl SettingsState {
         let mut v = vec![Card::switch(Id::WifiOn, "Wi-Fi", on)];
         self.nets.clear();
         if on {
-            if !st.available {
+            if st.missing {
+                v.push(Card::info(Id::Info, "Wi-Fi not found", ""));
+            } else if !st.available {
                 v.push(Card::info(Id::Info, "Starting Wi-Fi", ""));
                 if let Some(Kind::Info { busy, .. }) = v.last_mut().map(|c| &mut c.kind) {
                     *busy = true;
@@ -364,6 +369,10 @@ impl SettingsState {
         self.on(Id::WifiOn)
     }
 
+    pub fn clock24(&self) -> bool {
+        self.on(Id::Clock24)
+    }
+
     pub fn stick_nav(&self) -> bool {
         self.on(Id::StickFocus)
     }
@@ -388,6 +397,18 @@ impl SettingsState {
         }
     }
 
+    fn set_link(&mut self, id: Id, v: &str) {
+        if let Some(Card {
+            kind: Kind::Link { value },
+            ..
+        }) = self.find_mut(id)
+        {
+            if value != v {
+                *value = v.to_string();
+            }
+        }
+    }
+
     fn set_info(&mut self, id: Id, v: &str) {
         if let Some(Card {
             kind: Kind::Info { value, .. },
@@ -396,6 +417,15 @@ impl SettingsState {
         {
             *value = v.to_string();
         }
+    }
+}
+
+/// "Build 57 · 3f9c2a1", or the crate's version for a build made by hand.
+fn version_text() -> String {
+    match crate::update::current() {
+        (0, _) => format!("ora {}", env!("CARGO_PKG_VERSION")),
+        (b, c) if c.is_empty() => format!("Build {b}"),
+        (b, c) => format!("Build {b} · {c}"),
     }
 }
 
@@ -408,6 +438,15 @@ pub fn games_text(n: usize) -> String {
 }
 
 impl App {
+    /// Opens Settings on the tab called `name`.
+    pub(super) fn settings_open_tab(&mut self, from: From, name: &str) {
+        if let Some(t) = self.settings.tabs.iter().position(|t| t.0 == name) {
+            self.settings.tab = t;
+            self.settings.focus[t] = 0;
+        }
+        self.settings_open(from);
+    }
+
     pub(super) fn settings_open(&mut self, from: From) {
         self.settings.from = from;
         self.settings.pill_snap = true;
@@ -499,7 +538,7 @@ impl App {
                     Outcome::Changed => self.settings_changed(id),
                     Outcome::Activate => self.settings_activate(id),
                     Outcome::Bump(b) => self.bump(b),
-                    Outcome::None => {}
+                    Outcome::Step(_) | Outcome::None => {}
                 }
             }
             _ => {}
@@ -528,8 +567,9 @@ impl App {
             }
             Id::TimeZone => {
                 platform::set_time_zone(self.settings.time_zone());
-                self.clock = platform::clock();
+                self.clock = self.clock_text();
             }
+            Id::Clock24 => self.clock = self.clock_text(),
             _ => {}
         }
         self.conf_dirty = Some(self.now);
@@ -556,6 +596,15 @@ impl App {
                 }
             }
             Id::JoinOther => self.keys_open(Field::Name),
+            Id::DateTime => self.clock_sheet(),
+            Id::AddGames => self.add_games_open(),
+            Id::Update => match self.updater.phase() {
+                Phase::Available(_) => self.updater.install(),
+                Phase::Ready(_) => self.shut_down(true),
+                Phase::Checking | Phase::Installing(..) => {}
+                _ if !self.online() => self.toast("Connect to Wi-Fi first"),
+                _ => self.updater.check(),
+            },
             Id::Rescan => {
                 if self.play.game.is_some() {
                     self.toast("Quit the game to rescan");
@@ -617,8 +666,46 @@ impl App {
             .collect()
     }
 
+    /// The update card and the date, as they are now.
+    fn settings_system(&mut self) {
+        let (value, busy, progress, a): (String, bool, Option<f32>, Option<&'static str>) =
+            match self.updater.phase() {
+                Phase::Idle => (String::new(), false, None, Some("Check")),
+                Phase::Checking => (String::new(), true, None, None),
+                Phase::UpToDate => ("Up to date".into(), false, None, Some("Check")),
+                Phase::Available(b) => (format!("Build {b}"), false, None, Some("Install")),
+                Phase::Installing(_, p) => (String::new(), false, Some(p), None),
+                Phase::Ready(_) => ("Restart to finish".into(), false, None, Some("Restart")),
+                Phase::Failed(e) => (e, false, None, Some("Try again")),
+            };
+        if let Some(Card {
+            kind:
+                Kind::Task {
+                    value: v,
+                    busy: b,
+                    progress: p,
+                    a: x,
+                },
+            ..
+        }) = self.settings.find_mut(Id::Update)
+        {
+            *v = value;
+            *b = busy;
+            *p = progress;
+            *x = a;
+        }
+        let now = platform::now();
+        let t = if self.settings.clock24() {
+            now.format("%a %-d %b, %H:%M")
+        } else {
+            now.format("%a %-d %b, %-I:%M %p")
+        };
+        self.settings.set_link(Id::DateTime, &t.to_string());
+    }
+
     pub(super) fn settings_update(&mut self) {
         self.settings_wifi();
+        self.settings_system();
         self.lifts.focus(None);
         let rects = self.settings_rects(true);
         let f = self.settings.focus[self.settings.tab];

@@ -1,7 +1,9 @@
 # The quick image: builds only ora and puts it into the last full image, in minutes rather
 # than the hour a full Buildroot build takes. Runs when only ora's own code changes; a push
 # that also changes os/ gets a full build ("RP5 image") instead.
-# The image is attached to the run as "ora-rp5" (ora-rp5.img.xz), like the full build's.
+# The image is attached to the run as "ora-rp5" (ora-rp5.img.xz), like the full build's, and
+# on main it is published as a release that handhelds update from, with the kernel and
+# devicetrees of the newest release.
 name: ora quick image
 
 on:
@@ -15,13 +17,14 @@ on:
       - "Cargo.lock"
       - ".github/workflows/ora.yml"
       - ".github/scripts/patch-image.sh"
+      - ".github/scripts/publish-update.sh"
 
 concurrency:
   group: ora-quick-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -87,8 +90,10 @@ jobs:
       - name: Put ora into it
         if: steps.scope.outputs.skip != 'true'
         run: |
+          export ORA_BUILD=$(git rev-list --count HEAD) ORA_COMMIT=$(git rev-parse --short=7 HEAD)
+          export SYSTEM_OUT=system.squashfs
           bash .github/scripts/patch-image.sh base/ora-rp5.img.xz target/release/ora assets ora-rp5.img.xz
-          echo "ora is from $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          echo "ora is from $GITHUB_SHA (build $ORA_BUILD)." >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: steps.scope.outputs.skip != 'true'
@@ -98,3 +103,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+      - name: Publish the update
+        if: steps.scope.outputs.skip != 'true' && github.ref == 'refs/heads/main'
+        run: |
+          if ! gh release download --repo "$GITHUB_REPOSITORY" --pattern Image --pattern dtbs.tar --dir prev; then
+            echo "No release to take the kernel from yet: the next full build publishes one."
+            exit 0
+          fi
+          bash .github/scripts/publish-update.sh system.squashfs prev/Image prev/dtbs.tar \
+            ora-rp5.img.xz "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"

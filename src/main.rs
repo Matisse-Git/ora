@@ -27,9 +27,11 @@ mod input;
 mod model;
 mod platform;
 mod retro;
+mod share;
 mod store;
 mod text;
 mod ui;
+mod update;
 mod vector;
 mod wifi;
 

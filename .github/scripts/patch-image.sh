@@ -3,6 +3,9 @@
 #
 #   patch-image.sh <ora-rp5.img.xz> <ora binary> <assets folder> <output .img.xz>
 #
+# ORA_BUILD and ORA_COMMIT, when set, are written to /etc/ora-release; SYSTEM_OUT, when
+# set, gets a copy of the new system partition (for publishing it as an update).
+#
 # It unpacks the system partition (squashfs), swaps /usr/lib/ora, packs it again the
 # way Buildroot does (zstd, 128K blocks) and writes it back into the same partition, so the
 # partition table, the boot partition and the root PARTUUID stay as they were.
@@ -37,6 +40,10 @@ sudo install -m 0755 "$ORA" "$WORK/root/usr/lib/ora/ora"
 sudo rm -rf "$WORK/root/usr/lib/ora/assets"
 sudo cp -r "$ASSETS" "$WORK/root/usr/lib/ora/assets"
 
+if [ -n "${ORA_BUILD:-}" ]; then
+	printf 'build=%s\ncommit=%s\n' "$ORA_BUILD" "${ORA_COMMIT:-}" | sudo tee "$WORK/root/etc/ora-release" >/dev/null
+fi
+
 sudo mksquashfs "$WORK/root" "$WORK/new.squashfs" -noappend -comp zstd -b 128K -quiet
 NEW=$(stat -c %s "$WORK/new.squashfs")
 if [ "$NEW" -gt $((SIZE * 512)) ]; then
@@ -44,6 +51,7 @@ if [ "$NEW" -gt $((SIZE * 512)) ]; then
 	exit 1
 fi
 dd if="$WORK/new.squashfs" of="$WORK/card.img" bs=512 seek="$START" conv=notrunc status=none
+[ -z "${SYSTEM_OUT:-}" ] || cp "$WORK/new.squashfs" "$SYSTEM_OUT"
 
 xz -T0 -6 -c "$WORK/card.img" > "$OUTPUT"
 ls -l "$OUTPUT"

@@ -579,19 +579,14 @@ impl Gfx {
         }
     }
 
-    /// A bar filled from the left to `frac` of `track`, square at its right end, inside the
-    /// track's rounded corners.
+    /// A bar filled from the left to `frac` of `track`, a pill rounded at both ends.
+    /// Above zero it is never shorter than it is tall, so its ends stay round.
     pub fn bar_fill(&mut self, track: RR, frac: f32, c: Col) {
-        let fw = track.w * frac.clamp(0.0, 1.0);
-        if fw <= 0.5 {
+        let frac = frac.clamp(0.0, 1.0);
+        if frac <= 0.0 {
             return;
         }
-        let r = track.r;
-        if fw >= 2.0 * r {
-            self.fill_rr(RR::new(track.x, track.y, 2.0 * r, track.h, r), c);
-            self.fill_rr(RR::new(track.x + r, track.y, fw - r, track.h, 0.0), c);
-        } else {
-            self.fill_rr(RR::new(track.x, track.y, fw, track.h, fw / 2.0), c);
-        }
+        let fw = (track.w * frac).max(track.h.min(track.w));
+        self.fill_rr(RR::new(track.x, track.y, fw, track.h, track.r), c);
     }
 }

@@ -21,9 +21,10 @@ gh run download --repo Matisse-Git/ora --name ora-rp5
 
 | Partition | What it holds |
 |---|---|
-| `ORA-BOOT` (FAT32, 256 MB) | Boot entries, the kernel, the RP5 devicetrees and `logs/` |
-| `ora-system` (squashfs, read-only) | Everything else: BusyBox, Mesa, SDL2, ora |
-| `ORA` (exFAT, the rest of the card) | `games/`, `saves/`, `bios/`. Made on first boot |
+| `ORA-BOOT` (FAT32, 256 MB) | Boot entries, the kernels (`Image`, `Image-b`), the RP5 devicetrees and `logs/` |
+| `ora-system` (squashfs, read-only) | System A: BusyBox, Mesa, SDL2, ora |
+| `ora-system-b` (squashfs, read-only) | System B: empty until the first update |
+| `ORA` (exFAT, the rest of the card) | `games/`, `saves/`, `bios/`, `system/`. Made on first boot |
 
 A PC can read `ORA-BOOT` and `ORA`.
 
@@ -55,6 +56,29 @@ yourself, following OpenABL's own steps.
 
 The first boot takes a few extra seconds to make the ORA partition.
 
+Cards written before system B existed (builds before software updates) need this one more
+time; copy `games`, `saves` and `bios` off the card first, as writing the image erases them.
+
+## Software updates
+
+Every build on `main` is published as a [release](https://github.com/Matisse-Git/ora/releases)
+(`build-<n>`, the newest five kept), with the card image and the update. Once on Wi-Fi the
+handheld checks for a newer build (and again every 6 hours); Settings › System › Software
+update installs it and asks for a restart.
+
+An update is written to the system partition that isn't running (B when running A, and the
+other way round) and its kernel to `Image` or `Image-b`; then `loader/entries/1-ora.conf`
+points at it. The system that was running stays as the entry *ora (before the update)*,
+until the next update. Games, saves and settings are on `ORA`, so updates don't touch them.
+
+## Adding games over Wi-Fi
+
+Settings › Storage › Add games over Wi-Fi (or Add games on the empty library) shows an
+address and a QR code. Open it on a phone or computer on the same network and pick files:
+each goes into its console's folder by its type (or the console picked on the page), BIOS
+files into `bios`. The library rescans when the sheet closes. The page is only served while
+the sheet is open.
+
 ## Games
 
 Put the card in a PC and open `ORA`. Games go in `games`, one folder per console:
@@ -82,7 +106,8 @@ Put the card in a PC and open `ORA`. Games go in `games`, one folder per console
   - `first-boot.txt`: making the ORA partition.
   - `sound.txt`: the sound card, the mixer settings that failed, and every control.
   - `input.txt`: the input devices, the loaded modules and what udev knows about each.
-  - `wifi.txt`: Wi-Fi starting: the driver, wlan0 and wpa_supplicant.
+  - `wifi.txt`: Wi-Fi starting: the driver, wlan0, wpa_supplicant, and the card's kernel
+    messages. If the boot script didn't get it going, ora tries again itself, in `ora.txt`.
 - **The boot log on screen:** in OpenABL's menu, *Boot entries* lists *ora (boot log on
   screen)*, which shows the kernel's messages while it starts.
 - **The picture is upside down or sideways:** add `ora.rotate=90` (or `0`, `180`, `270`) to the
@@ -95,7 +120,9 @@ Put the card in a PC and open `ORA`. Games go in `games`, one folder per console
 - `ora.conf`: the settings.
 - `library.txt`: favorites and play time.
 - `wpa_supplicant.conf`: the Wi-Fi networks joined.
-- `clock`: the time at the last turn off, so the clock isn't reset without Wi-Fi.
+- `clock-offset`: how far the RP5's hardware clock (which keeps running, but can't be set)
+  is from the real time, written once the time is set from the internet or by hand.
+- `clock`: the time at the last turn off, for when there is no offset yet.
 
 ## Buttons outside the game
 
@@ -106,7 +133,8 @@ Put the card in a PC and open `ORA`. Games go in `games`, one folder per console
 ## Not yet
 
 Bluetooth, box art, N64 games (they need OpenGL), and switching between the speakers and
-headphones: for now both play.
+headphones: for now both play. Wi-Fi, suspend and updates are built but not yet tried on
+the RP5.
 
 ## Where things are
 

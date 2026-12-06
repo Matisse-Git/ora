@@ -4,8 +4,97 @@
 
 use std::path::Path;
 
-pub fn clock() -> String {
-    chrono::Local::now().format("%H:%M").to_string()
+use std::sync::atomic::{AtomicI64, Ordering};
+
+/// Where the machine's clock can't be set (Windows), the difference from it that the
+/// clock shows, in seconds.
+static SHIFT: AtomicI64 = AtomicI64::new(0);
+
+/// The time now, in the time zone in use.
+pub fn now() -> chrono::DateTime<chrono::Local> {
+    chrono::Local::now() + chrono::Duration::seconds(SHIFT.load(Ordering::Relaxed))
+}
+
+/// The status bar's clock: "14:05", or "2:05 PM".
+pub fn clock(h24: bool) -> String {
+    now().format(if h24 { "%H:%M" } else { "%-I:%M %p" }).to_string()
+}
+
+/// The clock looks set: the year is one this build could be running in.
+pub fn time_known() -> bool {
+    use chrono::Datelike;
+    chrono::Utc::now().year() >= 2026
+}
+
+/// Moves the clock by `delta` seconds (setting the time by hand), and remembers how far
+/// the hardware clock is from it, so the time is right again after the next start.
+pub fn adjust_time(delta: i64) {
+    #[cfg(target_os = "linux")]
+    {
+        let t = chrono::Utc::now().timestamp() + delta;
+        let ts = libc::timespec {
+            tv_sec: t as libc::time_t,
+            tv_nsec: 0,
+        };
+        if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } != 0 {
+            eprintln!("ora: can't set the clock: {}", std::io::Error::last_os_error());
+        }
+        save_clock_offset();
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        SHIFT.fetch_add(delta, Ordering::Relaxed);
+    }
+}
+
+/// The hardware clock, in seconds. The RP5's keeps running while the handheld is off, but
+/// it can't be set, so ora keeps how far it is from the real time (see S21clock).
+fn rtc() -> Option<i64> {
+    std::fs::read_to_string("/sys/class/rtc/rtc0/since_epoch")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+const CLOCK_OFFSET: &str = "/ora/system/clock-offset";
+
+/// Writes how far the hardware clock is from the clock, when the clock looks set and the
+/// difference moved (by more than 2 s, so it isn't written again and again).
+pub fn save_clock_offset() {
+    if !time_known() || !Path::new("/ora/system").is_dir() {
+        return;
+    }
+    let Some(r) = rtc() else {
+        return;
+    };
+    let off = chrono::Utc::now().timestamp() - r;
+    let old: Option<i64> = std::fs::read_to_string(CLOCK_OFFSET)
+        .ok()
+        .and_then(|s| s.trim().parse().ok());
+    if old.is_none_or(|o| (o - off).abs() > 2) {
+        let _ = crate::retro::write_synced(Path::new(CLOCK_OFFSET), format!("{off}
+").as_bytes());
+    }
+}
+
+/// Asks a time server for the time, once, in the background (BusyBox ntpd).
+pub fn sync_time() {
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(|| {
+        let ok = std::process::Command::new("ntpd")
+            .args(["-n", "-q", "-p", "pool.ntp.org"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            eprintln!("ora: the clock is set from the internet");
+            save_clock_offset();
+        } else {
+            eprintln!("ora: no answer from the time server");
+        }
+    });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -143,7 +232,36 @@ pub fn size(b: u64) -> String {
 /// Uses time zone `tz` ("Asia/Tokyo") for the clock, and for the games ora runs.
 pub fn set_time_zone(tz: &str) {
     std::env::set_var("TZ", tz);
+    #[cfg(target_os = "linux")]
+    if !Path::new("/usr/share/zoneinfo").join(tz).exists() {
+        eprintln!("ora: there is no /usr/share/zoneinfo/{tz}");
+    }
+    // Windows doesn't read TZ: the clock is moved by the zone's offset instead, which is
+    // enough to try the setting.
+    #[cfg(windows)]
+    {
+        let off = WINDOWS_ZONES
+            .iter()
+            .find(|z| z.0 == tz)
+            .map_or(0, |z| z.1);
+        let here = chrono::Local::now().offset().local_minus_utc() as i64;
+        SHIFT.store(off * 60 - here, Ordering::Relaxed);
+    }
 }
+
+/// Standard offsets in minutes, for trying time zones on Windows.
+#[cfg(windows)]
+const WINDOWS_ZONES: &[(&str, i64)] = &[
+    ("Asia/Tokyo", 540),
+    ("Europe/London", 0),
+    ("Europe/Paris", 60),
+    ("Europe/Brussels", 60),
+    ("Europe/Amsterdam", 60),
+    ("America/New_York", -300),
+    ("America/Los_Angeles", -480),
+    ("Australia/Sydney", 600),
+    ("Etc/UTC", 0),
+];
 
 /// The kernel's version, for About.
 pub fn kernel() -> String {

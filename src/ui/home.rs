@@ -495,11 +495,12 @@ impl App {
                 let n = ((self.now - t).as_secs_f32() * 140.0).min(214.0) as u32;
                 format!("Scanning · {} files", n)
             }
-            None => "Rescan".to_string(),
+            None => "Add games".to_string(),
         }
     }
 
-    /// No games: Settings and Power, and one card with Rescan. Up reaches the top bar.
+    /// No games: Settings and Power, and one card whose button adds games over Wi-Fi.
+    /// Y rescans the card. Up reaches the top bar.
     fn empty_press(&mut self, p: Press) {
         let h = &mut self.home;
         let band = h.band.min(1);
@@ -516,12 +517,10 @@ impl App {
             Button::A if !p.repeat => match (band, h.idx[0]) {
                 (0, 0) => self.settings_open(From::Home),
                 (0, _) => self.power_sheet(),
-                _ => {
-                    if self.scan.is_none() {
-                        self.scan = Some(self.now);
-                    }
-                }
+                _ if self.scan.is_none() => self.add_games_open(),
+                _ => {}
             },
+            Button::Y if !p.repeat && self.scan.is_none() => self.scan = Some(self.now),
             _ => {}
         }
     }
@@ -622,7 +621,7 @@ impl App {
             white(1.0),
         );
         let lines = self.t.wrap(
-            "Add games to the games folder on your microSD card.",
+            "Send them from a phone or computer, or copy them to the microSD card.",
             text::BODY,
             EMPTY.w - 128.0,
             2,
@@ -676,9 +675,9 @@ impl App {
         let a = if self.home.band == 0 {
             "Open"
         } else {
-            "Rescan"
+            "Add games"
         };
-        self.hints(&[("A", a)]);
+        self.hints(&[("Y", "Rescan"), ("A", a)]);
     }
 
     pub(super) fn back_to_home_from_lib(&mut self, shelf: usize) {

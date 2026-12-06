@@ -18,15 +18,18 @@ esac
 	echo "Wi-Fi, $(date)"
 	modprobe ath11k_pci 2>&1
 	i=0
-	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 100 ]; do
-		sleep 0.2
+	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 30 ]; do
+		sleep 1
 		i=$((i + 1))
 	done
 	if [ ! -e /sys/class/net/wlan0 ]; then
-		echo "No wlan0 after 20 s."
+		echo "No wlan0 after 30 s."
+		ls /sys/class/net
+		dmesg | grep -iE 'ath11k|mhi|qca|wlan|pci' | tail -n 40
 		exit 0
 	fi
-	echo "wlan0 is there after $((i / 5)) s."
+	echo "wlan0 is there after $i s."
+	ip link set wlan0 up
 
 	[ -d /ora/system ] || mkdir -p /ora/system || CONF=/tmp/wpa_supplicant.conf
 	if [ ! -s "$CONF" ]; then
@@ -42,9 +45,14 @@ esac
 	fi
 
 	wpa_supplicant -B -i wlan0 -D nl80211 -c "$CONF" 2>&1 && echo "wpa_supplicant started."
+	sleep 2
+	ls -l /var/run/wpa_supplicant 2>&1
 	# Keeps asking for an address in the background, every 10 s until there is one.
 	udhcpc -i wlan0 -b -A 10 -x hostname:ora >/dev/null 2>&1
 	ntpd -p pool.ntp.org 2>&1
+	# What the card did, for a look on a PC.
+	sleep 20
+	dmesg | grep -iE 'ath11k|wlan' | tail -n 30
 ) > "$LOG" 2>&1 &
 
 exit 0

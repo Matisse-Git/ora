@@ -48,6 +48,16 @@ pub enum Id {
     Rescan,
     ConsoleNames,
     TimeZone,
+    Clock24,
+    /// Opens the sheet that sets the date and time by hand.
+    DateTime,
+    SetDate,
+    SetHour,
+    SetMinute,
+    /// Opens the sheet with the address and QR code for sending games from a phone or PC.
+    AddGames,
+    /// Software update: checks, then downloads and installs, then restarts.
+    Update,
     Sort,
     FavOnly,
     LoadState,
@@ -71,8 +81,18 @@ pub enum Kind {
     Switch { on: bool, knob: Spring, amber: Fade },
     /// One of a long list, shown on the right; Left and Right step through it.
     Pick { opts: Vec<&'static str>, i: usize },
+    /// A value worked out by the screen (a date, an hour); Left and Right ask it to step.
+    Step { value: String },
     /// Only shown: the value on the right, or a spinner while `busy`.
     Info { value: String, busy: bool },
+    /// Something that takes a while (an update): its state on the right, a spinner, or a
+    /// progress bar; A does `a`, when there is one.
+    Task {
+        value: String,
+        busy: bool,
+        progress: Option<f32>,
+        a: Option<&'static str>,
+    },
     /// A opens something; the value sits on the right with a chevron.
     Link { value: String },
     /// A runs it: a spinner takes the right edge, then the result.
@@ -107,6 +127,8 @@ pub enum Outcome {
     Activate,
     /// Pushed past an end.
     Bump(Button),
+    /// Left (-1) or Right (+1) on a `Kind::Step` card.
+    Step(i32),
 }
 
 impl Card {
@@ -168,6 +190,29 @@ impl Card {
             Kind::Pick {
                 opts: opts.to_vec(),
                 i: i.min(opts.len().saturating_sub(1)),
+            },
+        )
+    }
+
+    pub fn stepper(id: Id, label: &str, value: &str) -> Card {
+        Card::new(
+            id,
+            label,
+            Kind::Step {
+                value: value.to_string(),
+            },
+        )
+    }
+
+    pub fn task(id: Id, label: &str) -> Card {
+        Card::new(
+            id,
+            label,
+            Kind::Task {
+                value: String::new(),
+                busy: false,
+                progress: None,
+                a: None,
             },
         )
     }
@@ -238,6 +283,7 @@ impl Card {
                 *i = n as usize;
                 Outcome::Changed
             }
+            (Kind::Step { .. }, Button::Left | Button::Right) => Outcome::Step(dir),
             (_, Button::Left | Button::Right) => {
                 if p.repeat {
                     Outcome::None
@@ -258,6 +304,7 @@ impl Card {
                 Outcome::Activate
             }
             (Kind::Link { .. } | Kind::Net { .. }, Button::A) if !p.repeat => Outcome::Activate,
+            (Kind::Task { a: Some(_), .. }, Button::A) if !p.repeat => Outcome::Activate,
             _ => Outcome::None,
         }
     }
@@ -267,7 +314,9 @@ impl Card {
         match &mut self.kind {
             Kind::Choice { pill, .. } => pill.step(dt),
             Kind::Switch { knob, amber, .. } => knob.step(dt) | amber.step(dt),
-            Kind::Info { busy: true, .. } | Kind::Net { joining: true, .. } => true,
+            Kind::Info { busy: true, .. }
+            | Kind::Net { joining: true, .. }
+            | Kind::Task { busy: true, .. } => true,
             Kind::Action {
                 result,
                 until,
@@ -299,7 +348,7 @@ impl Card {
     pub fn adjusts(&self) -> bool {
         matches!(
             self.kind,
-            Kind::Slider { .. } | Kind::Choice { .. } | Kind::Pick { .. }
+            Kind::Slider { .. } | Kind::Choice { .. } | Kind::Pick { .. } | Kind::Step { .. }
         )
     }
 
@@ -312,6 +361,7 @@ impl Card {
             Kind::Net { joined: false, .. } => Some("Join"),
             Kind::Net { joined: true, .. } => Some("Open"),
             Kind::Action { .. } => Some("Select"),
+            Kind::Task { a, .. } => *a,
             _ => None,
         }
     }
@@ -431,9 +481,49 @@ impl App {
                 self.t
                     .draw_right(&mut self.g, v, text::META, right - 32.0 - 12.0, mid, white(0.72));
             }
+            Kind::Step { value } => {
+                self.t.draw(&mut self.g, &c.label, text::LABEL, x, mid, lc);
+                self.icon(Icon::LeftRight, right - 32.0, r.cy() - 16.0, 32.0, white(0.5));
+                self.t.draw_right(
+                    &mut self.g,
+                    value,
+                    text::META,
+                    right - 32.0 - 12.0,
+                    mid,
+                    white(0.72),
+                );
+            }
             Kind::Info { value, busy } => {
                 self.t.draw(&mut self.g, &c.label, text::LABEL, x, mid, lc);
                 if *busy {
+                    let spin = self.secs();
+                    self.spinner(right - 20.0, r.cy(), 20.0, 5.0, spin);
+                } else {
+                    self.t
+                        .draw_right(&mut self.g, value, text::META, right, mid, white(0.72));
+                }
+            }
+            Kind::Task {
+                value,
+                busy,
+                progress,
+                ..
+            } => {
+                self.t.draw(&mut self.g, &c.label, text::LABEL, x, mid, lc);
+                if let Some(p) = progress {
+                    let track = RR::new(right - 280.0, r.cy() - 6.0, 280.0, 12.0, 6.0);
+                    self.g.fill_rr(track, white(0.14));
+                    self.g.bar_fill(track, *p, white(1.0));
+                    let pct = format!("{}%", (p * 100.0).floor() as u32);
+                    self.t.draw_right(
+                        &mut self.g,
+                        &pct,
+                        text::META,
+                        track.x - 20.0,
+                        mid,
+                        white(0.72),
+                    );
+                } else if *busy {
                     let spin = self.secs();
                     self.spinner(right - 20.0, r.cy(), 20.0, 5.0, spin);
                 } else {

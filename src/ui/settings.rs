@@ -293,6 +293,7 @@ impl SettingsState {
                 }
                 v.push(Card::link(Id::AddGames, "Add games over Wi-Fi", ""));
                 v.push(Card::task(Id::BoxArt, "Box art"));
+                v.push(Card::task(Id::Videos, "Videos"));
                 v.push(Card::action(Id::Rescan, "Rescan games", &games));
                 v
             }),
@@ -797,6 +798,7 @@ impl App {
                 _ => self.updater.check(),
             },
             Id::BoxArt => self.covers_start(true),
+            Id::Videos => self.clips_start(true),
             Id::Rescan => {
                 if self.play.game.is_some() {
                     self.toast("Quit the game to rescan");
@@ -937,6 +939,7 @@ impl App {
         self.settings_bt();
         self.settings_system();
         self.covers_card();
+        self.clips_card();
         self.lifts.focus(None);
         let rects = self.settings_rects(true);
         let f = self.settings.focus[self.settings.tab];

@@ -53,6 +53,7 @@ pub enum Id {
     Performance,
     Fan,
     BoxArt,
+    Videos,
     Card,
     Rescan,
     ConsoleNames,

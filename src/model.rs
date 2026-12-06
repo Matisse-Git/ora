@@ -204,6 +204,26 @@ impl Model {
         Some(dir.join(self.consoles[game.console].id).join(name))
     }
 
+    /// Where a game's gameplay clip goes: `<games>/../videos/<console id>/<file name>.mp4`.
+    pub fn clip_file(&self, g: usize) -> Option<PathBuf> {
+        let game = &self.games[g];
+        let stem = game.path.as_deref()?.file_stem()?;
+        let dir = self.games_dir.as_deref()?.parent()?.join("videos");
+        let mut name = stem.to_os_string();
+        name.push(".mp4");
+        Some(dir.join(self.consoles[game.console].id).join(name))
+    }
+
+    /// The game's clip, if it has one.
+    pub fn clip(&self, g: usize) -> Option<PathBuf> {
+        self.clip_file(g).filter(|p| p.is_file())
+    }
+
+    /// Where the library's settings live: `<games>/../system`.
+    pub fn system_dir(&self) -> Option<PathBuf> {
+        Some(self.games_dir.as_deref()?.parent()?.join("system"))
+    }
+
     /// Shows the game's box art if it has some. Returns true if it does.
     pub fn find_cover(&mut self, g: usize) -> bool {
         match self.cover_file(g).filter(|p| p.is_file()) {

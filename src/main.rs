@@ -29,6 +29,7 @@ mod model;
 mod platform;
 mod retro;
 mod boxart;
+mod clips;
 mod bt;
 mod power;
 mod share;
@@ -37,6 +38,7 @@ mod text;
 mod ui;
 mod update;
 mod vector;
+mod video;
 mod wifi;
 
 use sdl2::event::{Event, WindowEvent};

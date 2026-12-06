@@ -71,6 +71,11 @@ BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_AUDIO=y
 BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y
 BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HOG=y
 BR2_PACKAGE_BLUEZ_ALSA=y
+# Gameplay clips on Home: ora runs the ffmpeg program to decode them (src/video.rs); its
+# scale filter needs libswscale.
+BR2_PACKAGE_FFMPEG=y
+BR2_PACKAGE_FFMPEG_FFMPEG=y
+BR2_PACKAGE_FFMPEG_SWSCALE=y
 
 # Software updates: curl downloads them from GitHub over HTTPS (src/update.rs)
 BR2_PACKAGE_OPENSSL=y

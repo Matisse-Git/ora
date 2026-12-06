@@ -243,7 +243,7 @@ fn tree_sha(json: &str, path: &str) -> Option<String> {
 }
 
 /// Every JSON string that follows `key` (as `key"…"`), unescaped.
-fn strings_after(json: &str, key: &str) -> Vec<String> {
+pub(crate) fn strings_after(json: &str, key: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = json;
     while let Some(i) = rest.find(key) {
@@ -282,7 +282,7 @@ fn strings_after(json: &str, key: &str) -> Vec<String> {
 }
 
 /// Percent-encodes everything but unreserved characters.
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {

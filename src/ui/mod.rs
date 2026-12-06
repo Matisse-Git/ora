@@ -3,6 +3,7 @@
 
 mod bluetooth;
 mod cards;
+mod clips;
 mod covers;
 mod detail;
 mod home;
@@ -185,6 +186,7 @@ pub struct App {
     updater: crate::update::Updater,
     /// Box art downloads.
     covers: covers::Covers,
+    clips: clips::Clips,
     /// When the last update check started, and the build already announced.
     update_checked: Option<Instant>,
     update_told: u32,
@@ -309,6 +311,7 @@ impl App {
             touch: Default::default(),
             updater: crate::update::Updater::new(),
             covers: covers::Covers::new(),
+            clips: clips::Clips::new(),
             update_checked: None,
             update_told: 0,
             online_since: None,
@@ -574,6 +577,7 @@ impl App {
             self.net = self.wifi.state();
             self.online_check();
             self.covers_update();
+            self.clips_update();
             self.bt_update();
         }
         if self.conf_dirty.is_some_and(|t| self.now - t > Duration::from_secs(1)) {
@@ -654,6 +658,7 @@ impl App {
             self.ov = None;
         }
         busy |= self.home_step(dt);
+        busy |= self.home_clip(dt);
         busy |= self.lib_step(dt);
         busy |= self.detail_step(dt);
         busy |= self.settings_step(dt);

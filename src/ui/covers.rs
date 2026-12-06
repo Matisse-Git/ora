@@ -94,6 +94,11 @@ impl App {
         }
     }
 
+    /// Box art has been asked about since going online and isn't being fetched now.
+    pub(super) fn covers_settled(&self) -> bool {
+        self.covers.tried && self.covers.scraper.is_none() && self.online()
+    }
+
     /// After new games arrive: fetch their art too.
     pub(super) fn covers_new_games(&mut self) {
         self.covers.tried = false;

@@ -161,8 +161,17 @@ settle, saves the frame and quits.
 - **Box art**
   - From libretro's thumbnails (no account), matched loosely by name: once online, after
     games arrive, and from Settings › Storage. Saved to `art/<console>/` beside the games
-    folder (`/ora/art` on the handheld), where your own PNGs also work. Art that isn't the
-    tile's shape sits whole over a blurred fill of itself.
+    folder (`/ora/art` on the handheld), where your own PNGs also work. Continue cards and
+    library tiles take each box's own shape (library tiles stand on their cell's bottom edge);
+    art far outside that sits whole over a blurred fill of itself.
+- **Gameplay videos**
+  - Home plays the focused game's clip, silent and looping, where its art was, fading in
+    after 0.7 s. ffmpeg decodes it (no ffmpeg: the art stays).
+  - Clips come from ScreenScraper, after box art and from Settings › Storage › Videos, saved
+    to `videos/<console>/<game>.mp4` beside the games folder. Your own MP4s also work.
+  - ScreenScraper needs an account: ora writes an empty `system/screenscraper.txt` to fill in
+    with a developer id and password (`devid=`, `devpassword=`, asked for on ScreenScraper's
+    forum) and, for a bigger daily quota, your member login (`user=`, `password=`).
 
 Everything moves on the v4 springs: snap (k 700, c 41), glide (k 600, c 49) and bounce
 (k 900, c 30). Held D-pad repeats after 380 ms, then every 90 ms, then every 60 ms after a
@@ -174,8 +183,8 @@ A real library gets the same painted art until its box art arrives.
 ## Not yet
 
 - **Interface:** the light theme and button maps.
-- **Device:** sleep, updates, Bluetooth, touch, rumble and the fan profiles are built but not
-  yet tried on the RP5.
+- **Device:** sleep, updates, Bluetooth, touch, rumble, the fan profiles and video clips are
+  built but not yet tried on the RP5.
 - **Games:** core options, multi-disc switching, OpenGL cores (so N64), and switching
   between the speakers and the headphone jack.
 

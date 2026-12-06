@@ -139,7 +139,9 @@ for now both play. Suspend, updates, Bluetooth, touch, rumble and the fan profil
 but not yet tried on the RP5.
 
 Bluetooth pairings are kept in `ORA/system/bluetooth.tar` (BlueZ's folder names have `:` in
-them, which exFAT can't hold), and box art in `ORA/art/<console>/`.
+them, which exFAT can't hold), box art in `ORA/art/<console>/`, gameplay clips in
+`ORA/videos/<console>/`, and the ScreenScraper account for fetching them in
+`ORA/system/screenscraper.txt`.
 
 ## Where things are
 

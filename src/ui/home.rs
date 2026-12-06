@@ -7,7 +7,8 @@ use crate::gfx::{black, hex, white, RR, W};
 use crate::input::{Button, Press};
 use crate::model::{Model, Shelf};
 use crate::text::{self, Style};
-use std::time::Duration;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 const TOP_Y: f32 = 40.0;
 const CONT_Y: f32 = 470.0;
@@ -19,6 +20,10 @@ const TILE_GAP: f32 = 24.0;
 const LIFT: f32 = 0.05;
 /// Hero art: 1195×896 anchored top right.
 const HERO: (f32, f32, f32, f32) = (725.0, 0.0, 1195.0, 896.0);
+/// Gameplay clips are decoded at this size (the hero's shape) and scaled up.
+const CLIP: (u32, u32) = (640, 480);
+/// How long a game stays in the hero before its clip starts.
+const CLIP_WAIT: Duration = Duration::from_millis(700);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hero {
@@ -38,6 +43,11 @@ pub struct HomeState {
     hero_shown: Option<Hero>,
     hero_want: Option<Hero>,
     hero_a: f32,
+    /// The hero game's clip, playing, and how far it has faded in over the art.
+    clip: Option<(usize, crate::video::Player)>,
+    clip_a: f32,
+    /// The hero game, whether it has a clip, and since when it has been the hero.
+    clip_for: Option<(usize, Option<PathBuf>, Instant)>,
 }
 
 impl HomeState {
@@ -53,6 +63,9 @@ impl HomeState {
             hero_shown: None,
             hero_want: None,
             hero_a: 0.0,
+            clip: None,
+            clip_a: 0.0,
+            clip_for: None,
         }
     }
 }
@@ -325,6 +338,54 @@ impl App {
         busy || scanning
     }
 
+    /// Plays the hero game's clip once it has been the hero a moment, while Home is on
+    /// screen and awake. Returns true while frames are coming.
+    pub(super) fn home_clip(&mut self, dt: f32) -> bool {
+        let hero = match self.home.hero_shown {
+            Some(Hero::Game(g)) => Some(g),
+            _ => None,
+        };
+        let awake = self.screen == Screen::Home
+            && !self.ov_open
+            && !self.dimmed
+            && !self.sleeping
+            && !self.saver
+            && self.splash.is_none();
+        let keep = awake && hero.is_some() && self.home.clip.as_ref().map(|c| c.0) == hero;
+        if !keep && self.home.clip.is_some() {
+            self.home.clip = None;
+            self.home.clip_a = 0.0;
+        }
+        let Some(g) = hero.filter(|_| awake) else {
+            self.home.clip_for = None;
+            return false;
+        };
+        if self.home.clip_for.as_ref().map(|c| c.0) != Some(g) {
+            self.home.clip_for = Some((g, self.m.clip(g), self.now));
+        }
+        let settled = self.home.hero_want == self.home.hero_shown && self.home.hero_a >= 1.0;
+        if self.home.clip.is_none() && settled {
+            if let Some((_, Some(path), since)) = &self.home.clip_for {
+                if self.now - *since >= CLIP_WAIT {
+                    match crate::video::Player::start(path, CLIP.0, CLIP.1) {
+                        Some(p) => self.home.clip = Some((g, p)),
+                        // No ffmpeg: don't try again for this game.
+                        None => self.home.clip_for = Some((g, None, self.now)),
+                    }
+                }
+            }
+        }
+        let Some((_, p)) = &mut self.home.clip else {
+            return false;
+        };
+        let fresh = p.poll(&self.g);
+        if p.frame().is_some() && self.home.clip_a < 1.0 {
+            self.home.clip_a = (self.home.clip_a + dt * 1000.0 / 400.0).min(1.0);
+            return true;
+        }
+        fresh
+    }
+
     pub(super) fn home_draw(&mut self) {
         if self.m.games.is_empty() {
             self.empty_draw();
@@ -338,8 +399,16 @@ impl App {
         match self.home.hero_shown {
             Some(Hero::Game(g)) => {
                 let art = self.m.games[g].art;
+                // The clip fades in over the art and the art goes, so it can't show through.
+                let clip_in = match self.home.clip.as_ref().filter(|c| c.0 == g) {
+                    Some((_, p)) if p.frame().is_some() => {
+                        let ca = self.home.clip_a;
+                        ca * ca * (3.0 - 2.0 * ca)
+                    }
+                    _ => 0.0,
+                };
                 if let Some((tex, f)) = self.a.art(art, HERO.2 as u32, HERO.3 as u32, now) {
-                    let a = ha * f;
+                    let a = ha * f * (1.0 - clip_in);
                     self.g.grid(
                         HERO,
                         &[0.0, 0.38, 1.0],
@@ -354,6 +423,26 @@ impl App {
                                 (1.0 - (fy - 0.5) / 0.42).max(0.0)
                             };
                             [0.62, 0.62, 0.62, a * mx * my]
+                        },
+                    );
+                }
+                let clip = self.home.clip.as_ref().filter(|c| c.0 == g);
+                if let Some(tex) = clip.and_then(|c| c.1.frame()) {
+                    let a = ha * clip_in;
+                    self.g.grid(
+                        HERO,
+                        &[0.0, 0.38, 1.0],
+                        &[0.0, 0.5, 0.92, 1.0],
+                        4,
+                        Some((tex, [0.0, 0.0, 1.0, 1.0])),
+                        &|fx, fy| {
+                            let mx = (fx / 0.38).min(1.0);
+                            let my = if fy <= 0.5 {
+                                1.0
+                            } else {
+                                (1.0 - (fy - 0.5) / 0.42).max(0.0)
+                            };
+                            [0.72, 0.72, 0.72, a * mx * my]
                         },
                     );
                 }
@@ -586,6 +675,7 @@ impl App {
         self.detail = super::DetailState::new();
         self.home_enter(true);
         self.covers_new_games();
+        self.clips_new_games();
         self.m.games.len()
     }
 

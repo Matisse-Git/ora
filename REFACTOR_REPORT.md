@@ -327,8 +327,8 @@ Kept, and why:
 
 - **Btrfs, F2FS, ISO9660 (C-04):** not dead. `usb.rs` mounts a USB drive by trying the
   kernel's own detection first (`mount` with no `-t`), so a drive in any built-in format
-  mounts in Files today. Taking them out would drop that. **Question for you:** keep them,
-  or limit USB drives to exFAT, FAT, NTFS and ext4 (~1.5 MB of kernel)?
+  mounts in Files today. Taking them out would drop that. You decided (2026-12-07) to keep
+  them.
 - **Swap and zram (C-06):** a future N64 or PSP core may want zram.
 - **Debugfs, IKCONFIG, SysRq, perf events (C-07):** useful while the RP5 is brought up;
   `/proc/config.gz` is also how to confirm these batches on the handheld.

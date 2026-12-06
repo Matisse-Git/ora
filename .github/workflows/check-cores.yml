@@ -26,6 +26,9 @@ jobs:
           gcc -O2 -o dltest .github/tools/dltest.c
           sudo cp dltest root/tmp/
           sudo chroot root /tmp/dltest $(cd root && ls usr/lib/libretro/*.so | sed 's#^#/#')
+      - name: Check symbols, the way the image build does
+        if: always()
+        run: bash .github/scripts/check-cores.sh root || true
       - name: What each core needs
         if: always()
         run: |

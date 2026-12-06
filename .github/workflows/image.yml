@@ -21,6 +21,7 @@ on:
       - ".github/workflows/image.yml"
       - ".github/scripts/br-*.sh"
       - ".github/scripts/publish-update.sh"
+      - ".github/scripts/check-cores.sh"
 
 concurrency:
   group: image-${{ github.ref }}
@@ -99,6 +100,9 @@ jobs:
       - name: Show the end of the build log
         if: failure()
         run: tail -n 150 "$OUT/build.log"
+
+      - name: Check every core opens
+        run: bash .github/scripts/check-cores.sh "$OUT/target"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -203,6 +203,8 @@ pub struct App {
     online_since: Option<Instant>,
     /// When the hardware clock's offset was last saved.
     offset_saved: Instant,
+    /// When memory and CPU use were last written to the log.
+    stats_at: Instant,
     /// Where the emulators are.
     emu: Emu,
     audio: Option<sdl2::AudioSubsystem>,
@@ -327,6 +329,7 @@ impl App {
             update_told: 0,
             online_since: None,
             offset_saved: now,
+            stats_at: now,
             emu,
             audio,
             pad: Default::default(),
@@ -584,6 +587,10 @@ impl App {
             self.last_poll = self.now;
             self.clock = self.clock_text();
             self.battery = platform::battery();
+        }
+        if self.now - self.stats_at > Duration::from_secs(600) {
+            self.stats_at = self.now;
+            platform::log_stats("running");
         }
         if self.now - self.offset_saved > Duration::from_secs(60) {
             self.offset_saved = self.now;

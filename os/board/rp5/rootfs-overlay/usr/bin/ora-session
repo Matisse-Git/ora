@@ -32,6 +32,21 @@ mkdir -p "$XDG_CACHE_HOME"
 	sync
 ) &
 
+# What runs and what it costs once boot has settled, for measuring idle memory and CPU.
+(
+	sleep 60
+	{
+		cat /proc/uptime
+		echo "--- free"
+		free
+		echo "--- loadavg"
+		cat /proc/loadavg
+		echo "--- ps"
+		ps -o pid,rss,time,args 2>/dev/null || ps
+	} > "$LOGS/idle.txt" 2>&1
+	sync
+) &
+
 # The logs are written as things happen; this puts them on the card every 15 s, so they
 # are there even when the handheld is switched off by holding power.
 (while true; do sleep 15; sync; done) &

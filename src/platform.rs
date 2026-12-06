@@ -263,6 +263,37 @@ const WINDOWS_ZONES: &[(&str, i64)] = &[
     ("Etc/UTC", 0),
 ];
 
+/// Writes one line to the log with the time since boot, ora's memory (resident set) and the
+/// CPU time it has used, for measuring boot time and idle cost. Off Linux it does nothing.
+pub fn log_stats(what: &str) {
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    let uptime = read("/proc/uptime");
+    let Some(up) = uptime.split_whitespace().next() else {
+        return;
+    };
+    let rss = read("/proc/self/status")
+        .lines()
+        .find_map(|l| l.strip_prefix("VmRSS:").map(|v| v.trim().to_string()))
+        .unwrap_or_default();
+    // utime and stime, fields 14 and 15, in clock ticks (100 a second on arm64); the
+    // command name in field 2 can hold spaces, so count from after its ')'.
+    let stat = read("/proc/self/stat");
+    let ticks: u64 = stat
+        .rsplit_once(')')
+        .map(|(_, rest)| {
+            rest.split_whitespace()
+                .skip(11)
+                .take(2)
+                .filter_map(|v| v.parse::<u64>().ok())
+                .sum()
+        })
+        .unwrap_or(0);
+    eprintln!(
+        "ora: {what} at {up} s, rss {rss}, cpu {:.1} s",
+        ticks as f64 / 100.0
+    );
+}
+
 /// The kernel's version, for About.
 pub fn kernel() -> String {
     std::fs::read_to_string("/proc/sys/kernel/osrelease")

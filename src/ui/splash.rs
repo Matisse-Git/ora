@@ -113,6 +113,7 @@ impl App {
         if done {
             self.splash = None;
             self.ring_snap = true;
+            crate::platform::log_stats("home ready");
         }
         true
     }

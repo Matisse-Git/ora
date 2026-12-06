@@ -9,8 +9,21 @@ export SDL_VIDEODRIVER=kmsdrm
 export SDL_AUDIODRIVER=alsa
 
 : > "$LOGS/ora.txt"
-# The kernel log, once boot has settled.
-(sleep 20; dmesg > "$LOGS/dmesg.txt"; sync) &
+# The kernel log and the input devices, once boot has settled.
+(
+	sleep 20
+	dmesg > "$LOGS/dmesg.txt"
+	{
+		cat /proc/bus/input/devices
+		echo "--- modules"
+		lsmod
+		for e in /dev/input/event*; do
+			echo "--- $e"
+			udevadm info -q property -n "$e"
+		done
+	} > "$LOGS/input.txt" 2>&1
+	sync
+) &
 
 # With the "boot log" entry, keep the boot messages up for a few seconds.
 grep -q 'ora.debug' /proc/cmdline && sleep 5

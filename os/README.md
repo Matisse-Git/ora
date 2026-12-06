@@ -81,6 +81,7 @@ Put the card in a PC and open `ORA`. Games go in `games`, one folder per console
   - `ora.txt`: what ora printed.
   - `first-boot.txt`: making the ORA partition.
   - `sound.txt`: the sound card, the mixer settings that failed, and every control.
+  - `input.txt`: the input devices, the loaded modules and what udev knows about each.
 - **The boot log on screen:** in OpenABL's menu, *Boot entries* lists *ora (boot log on
   screen)*, which shows the kernel's messages while it starts.
 - **The picture is upside down or sideways:** add `ora.rotate=90` (or `0`, `180`, `270`) to the

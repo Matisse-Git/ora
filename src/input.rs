@@ -6,7 +6,7 @@
 use sdl2::controller::{Axis, Button as Pad, GameController};
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
-use sdl2::GameControllerSubsystem;
+use sdl2::{GameControllerSubsystem, JoystickSubsystem};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -43,6 +43,12 @@ pub struct Press {
     pub repeat: bool,
 }
 
+/// The RP5's built-in gamepad, and its layout in SDL's terms (ROCKNIX's gamecontrollerdb
+/// line): SDL has no mapping of its own for it, and its driver reports the face buttons
+/// under swapped codes.
+const RP5_PAD: &str = "Retroid Pocket Gamepad";
+const RP5_MAP: &str = "platform:Linux,a:b1,b:b0,x:b2,y:b3,back:b6,guide:b8,start:b7,    dpleft:b13,dpdown:b12,dpright:b14,dpup:b11,leftshoulder:b4,lefttrigger:a6,    rightshoulder:b5,righttrigger:a7,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,    rightx:a3,righty:a4,misc1:b15,";
+
 const FIRST: Duration = Duration::from_millis(380);
 const STEP: Duration = Duration::from_millis(90);
 const FAST: Duration = Duration::from_millis(60);
@@ -50,6 +56,7 @@ const FAST_AFTER: Duration = Duration::from_millis(1000);
 
 pub struct Input {
     gc: GameControllerSubsystem,
+    joy: Option<JoystickSubsystem>,
     pads: Vec<GameController>,
     held: Option<(Button, Instant, Instant)>,
     /// Stick directions currently pushed, so they act like D-pad presses.
@@ -102,8 +109,10 @@ fn pad(b: Pad) -> Option<Button> {
 
 impl Input {
     pub fn new(gc: GameControllerSubsystem) -> Input {
+        let joy = gc.sdl().joystick().ok();
         Input {
             gc,
+            joy,
             pads: Vec::new(),
             held: None,
             stick: [false; 4],
@@ -145,11 +154,8 @@ impl Input {
                     self.up(b);
                 }
             }
-            Event::ControllerDeviceAdded { which, .. } => {
-                if let Ok(c) = self.gc.open(*which) {
-                    self.pads.push(c);
-                }
-            }
+            Event::JoyDeviceAdded { which, .. } => self.joystick_added(*which),
+            Event::ControllerDeviceAdded { which, .. } => self.open(*which),
             Event::ControllerDeviceRemoved { which, .. } => {
                 self.pads.retain(|p| p.instance_id() != *which);
             }
@@ -211,6 +217,37 @@ impl Input {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Logs every joystick SDL finds, and gives the RP5's gamepad its layout.
+    fn joystick_added(&mut self, i: u32) {
+        let name = self.gc.name_for_index(i).unwrap_or_default();
+        let guid = self
+            .joy
+            .as_ref()
+            .and_then(|j| j.device_guid(i).ok())
+            .map(|g| g.string())
+            .unwrap_or_default();
+        let known = self.gc.is_game_controller(i);
+        eprintln!("ora: joystick {i}: \"{name}\" {guid}, controller: {known}");
+        if name == RP5_PAD && !guid.is_empty() {
+            match self.gc.add_mapping(&format!("{guid},{RP5_PAD},{RP5_MAP}")) {
+                Ok(_) => self.open(i),
+                Err(e) => eprintln!("ora: no mapping for the gamepad: {e}"),
+            }
+        }
+    }
+
+    fn open(&mut self, i: u32) {
+        match self.gc.open(i) {
+            Ok(c) => {
+                if !self.pads.iter().any(|p| p.instance_id() == c.instance_id()) {
+                    eprintln!("ora: using controller \"{}\"", c.name());
+                    self.pads.push(c);
+                }
+            }
+            Err(e) => eprintln!("ora: can't open controller {i}: {e}"),
         }
     }
 

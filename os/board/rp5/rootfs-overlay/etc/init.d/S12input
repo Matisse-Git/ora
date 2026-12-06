@@ -1,0 +1,8 @@
+#!/bin/sh
+# Loads the built-in gamepad's driver, in case udev doesn't, and waits for udev to finish
+# setting up the input devices before ora starts.
+
+[ "$1" = start ] || exit 0
+modprobe retroid 2>/dev/null
+udevadm settle --timeout=5 2>/dev/null
+exit 0

@@ -11,9 +11,9 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
 | Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
-| Rust, UI (`src/ui`) | 10,211 lines | 10,236 | +25 (U1 Forget dialogs, U5 Continue feature) |
-| Rust, backend (`src/*.rs`) | 9,152 lines | 9,219 | +67 (the table spells out every field per console; 19 lines are its new test) |
-| Unit tests | 15 | 17 | +2 |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,234 | +23 (U1 Forget dialogs, U5 Continue feature) |
+| Rust, backend (`src/*.rs`) | 9,152 lines | 9,237 | +85 (Batch 2's explicit console table and tests; Batch 4's shared fetch module and its tests) |
+| Unit tests | 15 | 19 | +4 |
 | Inputs from power to game | 2 | 2 | — |
 | Boot to Home, idle RAM/CPU | not measured | logged from Batch 0 on; needs a boot on the RP5 | — |
 
@@ -133,3 +133,26 @@ Right, both cards box art at 0.3 s and the new card's screenshot at 2 s.
 Quick image on the branch (run 47658862132, commit `9623298`): ora built for Arm with no
 warnings and was put into the last full image; card image artifact 64.03 MB. This image holds
 batches 0–3, U1 and U5 and is the one to try the hardware checklist on.
+
+### Batch 4 — Fetchers (R-03)
+
+New `src/fetch.rs` holds what box art and gameplay clips had twice: the background job with
+its progress (`Job`, `Progress`, `report`), the `.missing` list (`missing`, `save_missing`),
+and the JSON and URL helpers (`strings_after`, `encode`), which clips used to import from
+`boxart.rs`. In the UI, both Settings task cards go through `SettingsState::set_task` and both
+finish toasts through `fetched_text`.
+
+**Lines: about flat** (backend +18, UI −2; 22 of the added lines are the new module's tests).
+The plan's estimate of 150–200 lines saved was wrong: what is left in each fetcher really
+differs (GitHub index and name matching with symlink-following downloads, against
+ScreenScraper lookups by CRC with quota errors that stop the run and an MP4 check), and so do
+their start rules (art a little after going online; clips after art, and only with an
+account). What the batch buys is one copy of each shared piece.
+
+Checked: release build, 19 tests (new: `reads_json_and_encodes`, `keeps_the_missing_list`);
+17 baseline screenshots unchanged; on the PC, with real downloads from GitHub: Settings ›
+Storage › Box art › Get fetched "Super Mario World (USA)" and "Tetris (World) (Rev 1)" into
+`art/snes/` and `art/gb/`, put a made-up game in `art/gb/.missing`, showed the progress bar
+mid-run and "2 of 3 games" after; Get again asked about the made-up game and said "No box art
+found"; Videos without an account still says "Not set up". Clip downloads were not tried (no
+ScreenScraper developer account here).

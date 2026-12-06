@@ -1,12 +1,13 @@
 //! Fetching box art (see `boxart.rs`): once online, after games arrive, or from Settings ›
 //! Storage. Pictures show up in the library as they land.
 
-use super::cards::{Card, Id, Kind};
+use super::cards::Id;
 use super::App;
-use crate::boxart::{Scraper, Wanted};
+use crate::boxart::Wanted;
+use crate::fetch::Job;
 
 pub struct Covers {
-    scraper: Option<Scraper>,
+    scraper: Option<Job>,
     /// Started from Settings, so it says how it went.
     asked: bool,
     /// Pictures already shown.
@@ -57,7 +58,7 @@ impl App {
         self.covers.tried = true;
         self.covers.asked = asked;
         self.covers.seen = 0;
-        self.covers.scraper = Some(Scraper::start(wanted, asked));
+        self.covers.scraper = Some(crate::boxart::start(wanted, asked));
     }
 
     /// Shows art as it lands, and starts fetching a little after going online.
@@ -72,7 +73,8 @@ impl App {
         let Some(s) = &self.covers.scraper else {
             return;
         };
-        let (_, _, got, finished, failed) = s.state();
+        let st = s.state();
+        let got = st.got;
         if got > self.covers.seen {
             self.covers.seen = got;
             for g in 0..self.m.games.len() {
@@ -81,15 +83,10 @@ impl App {
                 }
             }
         }
-        if finished {
+        if st.finished {
             self.covers.scraper = None;
             if self.covers.asked {
-                self.toast(&match (got, failed) {
-                    (0, Some(_)) => "Couldn't get box art".to_string(),
-                    (0, None) => "No box art found".to_string(),
-                    (1, _) => "Box art for 1 game".to_string(),
-                    (n, _) => format!("Box art for {n} games"),
-                });
+                self.toast(&fetched_text(&st, "box art", "Box art", "Box art"));
             }
         }
     }
@@ -107,32 +104,29 @@ impl App {
     /// The Box art card in Settings › Storage.
     pub(super) fn covers_card(&mut self) {
         let (value, progress, a) = match &self.covers.scraper {
-            Some(s) => {
-                let (done, total, ..) = s.state();
-                let p = if total > 0 { done as f32 / total as f32 } else { 0.0 };
-                (String::new(), Some(p), None)
-            }
+            Some(s) => (String::new(), Some(s.fraction()), None),
             None => {
                 let have = self.m.games.iter().filter(|g| g.art.cover != 0).count();
                 let n = self.m.games.len();
                 (format!("{have} of {n} games"), None, Some("Get"))
             }
         };
-        if let Some(Card {
-            kind:
-                Kind::Task {
-                    value: v,
-                    busy: b,
-                    progress: p,
-                    a: x,
-                },
-            ..
-        }) = self.settings.find_mut(Id::BoxArt)
-        {
-            *v = value;
-            *b = false;
-            *p = progress;
-            *x = a;
-        }
+        self.settings.set_task(Id::BoxArt, value, progress, a);
+    }
+}
+
+/// How a fetch asked for from Settings went: "Box art for 3 games", "No videos found"….
+/// `thing` names what was fetched; `one` and `many` start the sentence for 1 and n games.
+pub(super) fn fetched_text(
+    st: &crate::fetch::Progress,
+    thing: &str,
+    one: &str,
+    many: &str,
+) -> String {
+    match (st.got, &st.failed) {
+        (0, Some(_)) => format!("Couldn't get {thing}"),
+        (0, None) => format!("No {thing} found"),
+        (1, _) => format!("{one} for 1 game"),
+        (n, _) => format!("{many} for {n} games"),
     }
 }

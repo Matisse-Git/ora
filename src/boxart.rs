@@ -5,13 +5,14 @@
 //! of names comes from GitHub's API once a month and is kept beside the art, so a game whose
 //! file is named a little differently ("Zelda (Europe)", "Legend of Zelda, The (USA)") still
 //! finds its picture. The art goes to `<art>/<console id>/<game file name>.png`, where
-//! `Model::cover_file` looks for it; games that have none are remembered in `.missing`, so
-//! they aren't asked about again unless asked to.
+//! `Model::cover_file` looks for it; games that have none are remembered in `.missing`
+//! (see `fetch.rs`).
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
+
+use crate::fetch::{encode, report, strings_after, Job, Progress};
 
 const API: &str = "https://api.github.com/repos/libretro-thumbnails";
 const RAW: &str = "https://raw.githubusercontent.com/libretro-thumbnails";
@@ -26,43 +27,12 @@ pub struct Wanted {
     pub dest: PathBuf,
 }
 
-#[derive(Default)]
-pub struct Progress {
-    pub done: usize,
-    pub total: usize,
-    /// Pictures saved so far.
-    pub got: usize,
-    pub finished: bool,
-    /// Why nothing could be fetched, if so.
-    pub failed: Option<String>,
-}
-
-pub struct Scraper {
-    p: Arc<Mutex<Progress>>,
-}
-
-impl Scraper {
-    /// Starts fetching. `again` also asks about games that had no art last time.
-    pub fn start(wanted: Vec<Wanted>, again: bool) -> Scraper {
-        let p = Arc::new(Mutex::new(Progress {
-            total: wanted.len(),
-            ..Progress::default()
-        }));
-        let q = p.clone();
-        std::thread::spawn(move || run(wanted, again, &q));
-        Scraper { p }
-    }
-
-    /// Games done so far, of how many; pictures saved; whether it has finished; why
-    /// nothing could be fetched, if so.
-    pub fn state(&self) -> (usize, usize, usize, bool, Option<String>) {
-        let p = self.p.lock().unwrap_or_else(|e| e.into_inner());
-        (p.done, p.total, p.got, p.finished, p.failed.clone())
-    }
+/// Starts fetching. `again` also asks about games that had no art last time.
+pub fn start(wanted: Vec<Wanted>, again: bool) -> Job {
+    Job::start(wanted.len(), move |p| run(wanted, again, p))
 }
 
 fn run(wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>) {
-    let set = |f: &dyn Fn(&mut Progress)| f(&mut p.lock().unwrap_or_else(|e| e.into_inner()));
     let mut consoles: Vec<&'static str> = wanted.iter().map(|w| w.console).collect();
     consoles.dedup();
     let mut got = 0;
@@ -73,16 +43,7 @@ fn run(wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>) {
             continue;
         };
         let _ = std::fs::create_dir_all(&dir);
-        let missing_file = dir.join(".missing");
-        let mut missing: HashSet<String> = if again {
-            HashSet::new()
-        } else {
-            std::fs::read_to_string(&missing_file)
-                .unwrap_or_default()
-                .lines()
-                .map(str::to_string)
-                .collect()
-        };
+        let mut missing = crate::fetch::missing(&dir, again);
         let repos = crate::model::spec(console).map_or(&[][..], |c| c.thumbs);
         let indexes: Vec<(&str, Vec<String>)> = repos
             .iter()
@@ -104,7 +65,7 @@ fn run(wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>) {
                     Some((repo, name)) => match download(repo, &name, &w.dest) {
                         Ok(()) => {
                             got += 1;
-                            set(&|p| p.got += 1);
+                            report(p, |p| p.got += 1);
                         }
                         Err(e) => {
                             eprintln!("ora: box art: {name}: {e}");
@@ -116,20 +77,17 @@ fn run(wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>) {
                     }
                 }
             }
-            set(&|p| p.done += 1);
+            report(p, |p| p.done += 1);
         }
         if !indexes.is_empty() {
-            let mut v: Vec<&String> = missing.iter().collect();
-            v.sort();
-            let text: String = v.iter().map(|s| format!("{s}\n")).collect();
-            let _ = std::fs::write(&missing_file, text);
+            crate::fetch::save_missing(&dir, &missing);
         }
     }
     eprintln!("ora: box art: {got} found");
-    set(&|p| {
+    report(p, |p| {
         p.finished = true;
         if got == 0 {
-            p.failed = error.clone();
+            p.failed = error;
         }
     });
 }
@@ -226,58 +184,6 @@ fn follow(link: &str, target: &str) -> String {
 fn tree_sha(json: &str, path: &str) -> Option<String> {
     let at = json.find(&format!("\"path\":\"{path}\""))?;
     strings_after(&json[at..], "\"sha\":").into_iter().next()
-}
-
-/// Every JSON string that follows `key` (as `key"…"`), unescaped.
-pub(crate) fn strings_after(json: &str, key: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = json;
-    while let Some(i) = rest.find(key) {
-        rest = rest[i + key.len()..].trim_start();
-        let Some(body) = rest.strip_prefix('"') else {
-            continue;
-        };
-        let mut s = String::new();
-        let mut chars = body.char_indices();
-        let mut end = body.len();
-        while let Some((j, c)) = chars.next() {
-            match c {
-                '"' => {
-                    end = j + 1;
-                    break;
-                }
-                '\\' => match chars.next().map(|x| x.1) {
-                    Some('n') => s.push('\n'),
-                    Some('t') => s.push('\t'),
-                    Some('u') => {
-                        let hex: String = (0..4).filter_map(|_| chars.next().map(|x| x.1)).collect();
-                        if let Some(c) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                            s.push(c);
-                        }
-                    }
-                    Some(c) => s.push(c),
-                    None => {}
-                },
-                c => s.push(c),
-            }
-        }
-        out.push(s);
-        rest = &body[end.min(body.len())..];
-    }
-    out
-}
-
-/// Percent-encodes everything but unreserved characters.
-pub(crate) fn encode(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// The name libretro gives a game's picture: these characters become `_`.
@@ -401,9 +307,6 @@ mod tests {
     fn reads_tree_json() {
         let j = r#"{"sha":"x","tree":[{"path":"Named_Boxarts","mode":"040000","type":"tree","sha":"abc123"},{"path":"Named_Snaps","sha":"def"}]}"#;
         assert_eq!(tree_sha(j, "Named_Boxarts").unwrap(), "abc123");
-        let t = r#"[{"path":"A \"B\" & C.png","sha":"1"}]"#;
-        assert_eq!(strings_after(t, "\"path\":"), vec!["A \"B\" & C.png".to_string()]);
-        assert_eq!(encode("Mario (USA).png"), "Mario%20%28USA%29.png");
         assert_eq!(follow("Named_Boxarts/A (USA).png", "B (USA).png"), "Named_Boxarts/B (USA).png");
         assert_eq!(follow("Named_Boxarts/A.png", "../Named_Snaps/B.png"), "Named_Snaps/B.png");
     }

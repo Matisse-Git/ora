@@ -1,12 +1,13 @@
 //! Fetching gameplay clips (see `clips.rs`): after box art, once online, or from Settings ›
 //! Storage. Needs a ScreenScraper account in `screenscraper.txt`.
 
-use super::cards::{Card, Id, Kind};
+use super::cards::Id;
 use super::App;
-use crate::clips::{Account, Fetcher, Wanted};
+use crate::clips::{Account, Wanted};
+use crate::fetch::Job;
 
 pub struct Clips {
-    fetcher: Option<Fetcher>,
+    fetcher: Option<Job>,
     /// Started from Settings, so it says how it went.
     asked: bool,
     /// Asked about once since starting, automatically.
@@ -112,7 +113,7 @@ impl App {
         self.clips.tried = true;
         self.clips.asked = asked;
         self.clips.have = None;
-        self.clips.fetcher = Some(Fetcher::start(account, wanted, asked));
+        self.clips.fetcher = Some(crate::clips::start(account, wanted, asked));
     }
 
     /// Whether there is an account, read again every few seconds. Also writes the empty
@@ -140,17 +141,12 @@ impl App {
         let Some(f) = &self.clips.fetcher else {
             return;
         };
-        let (_, _, got, finished, failed) = f.state();
-        if finished {
+        let st = f.state();
+        if st.finished {
             self.clips.fetcher = None;
             self.clips.have = None;
             if self.clips.asked {
-                self.toast(&match (got, failed) {
-                    (0, Some(_)) => "Couldn't get videos".to_string(),
-                    (0, None) => "No videos found".to_string(),
-                    (1, _) => "Video for 1 game".to_string(),
-                    (n, _) => format!("Videos for {n} games"),
-                });
+                self.toast(&super::covers::fetched_text(&st, "videos", "Video", "Videos"));
             }
         }
     }
@@ -172,11 +168,7 @@ impl App {
             self.settings.set_link(Id::SsDev, &or_not(&a.devid));
         }
         let (value, progress, a) = match &self.clips.fetcher {
-            Some(f) => {
-                let (done, total, ..) = f.state();
-                let p = if total > 0 { done as f32 / total as f32 } else { 0.0 };
-                (String::new(), Some(p), None)
-            }
+            Some(f) => (String::new(), Some(f.fraction()), None),
             None if !ready => ("Not set up".to_string(), None, None),
             None => {
                 let have = match self.clips.have {
@@ -191,21 +183,6 @@ impl App {
                 (format!("{have} of {n} games"), None, Some("Get"))
             }
         };
-        if let Some(Card {
-            kind:
-                Kind::Task {
-                    value: v,
-                    busy: b,
-                    progress: p,
-                    a: x,
-                },
-            ..
-        }) = self.settings.find_mut(Id::Videos)
-        {
-            *v = value;
-            *b = false;
-            *p = progress;
-            *x = a;
-        }
+        self.settings.set_task(Id::Videos, value, progress, a);
     }
 }

@@ -48,3 +48,9 @@ Features built but, per the old README, never confirmed on the RP5.
 - [ ] Resting on a card for about a second fades it to the screen from your last save, and
       moving away fades it back; scrolling quickly through the row shows only box art
 - [ ] Coming back to Home from a game starts from box art again
+
+## Batch 4 — fetchers
+
+- [ ] Settings › Storage › Box art › Get fills in missing box art and the count goes up
+- [ ] With a ScreenScraper account filled in, Videos › Get downloads clips and they play on
+      Home (never tried before the refactor either)

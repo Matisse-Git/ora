@@ -8,13 +8,12 @@
 //! `<videos>/<console id>/<game file name>.mp4`. Games without a clip are remembered in
 //! `.missing`, as with box art.
 
-use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::boxart::{encode, strings_after, Progress};
+use crate::fetch::{encode, report, strings_after, Job, Progress};
 
 const API: &str = "https://api.screenscraper.fr/api2/jeuInfos.php";
 const SOFT: &str = "ora";
@@ -110,28 +109,9 @@ pub struct Wanted {
     pub dest: PathBuf,
 }
 
-pub struct Fetcher {
-    p: Arc<Mutex<Progress>>,
-}
-
-impl Fetcher {
-    /// Starts fetching. `again` also asks about games that had no clip last time.
-    pub fn start(account: Account, wanted: Vec<Wanted>, again: bool) -> Fetcher {
-        let p = Arc::new(Mutex::new(Progress {
-            total: wanted.len(),
-            ..Progress::default()
-        }));
-        let q = p.clone();
-        std::thread::spawn(move || run(&account, wanted, again, &q));
-        Fetcher { p }
-    }
-
-    /// Games done so far, of how many; clips saved; whether it has finished; why nothing
-    /// could be fetched, if so.
-    pub fn state(&self) -> (usize, usize, usize, bool, Option<String>) {
-        let p = self.p.lock().unwrap_or_else(|e| e.into_inner());
-        (p.done, p.total, p.got, p.finished, p.failed.clone())
-    }
+/// Starts fetching. `again` also asks about games that had no clip last time.
+pub fn start(account: Account, wanted: Vec<Wanted>, again: bool) -> Job {
+    Job::start(wanted.len(), move |p| run(&account, wanted, again, p))
 }
 
 /// Why a lookup failed: worth going on with the next game, or not.
@@ -141,7 +121,6 @@ enum Failed {
 }
 
 fn run(account: &Account, wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>) {
-    let set = |f: &dyn Fn(&mut Progress)| f(&mut p.lock().unwrap_or_else(|e| e.into_inner()));
     let mut got = 0;
     let mut error = None;
     let mut consoles: Vec<&'static str> = wanted.iter().map(|w| w.console).collect();
@@ -150,20 +129,11 @@ fn run(account: &Account, wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>)
         let games: Vec<&Wanted> = wanted.iter().filter(|w| w.console == console).collect();
         let sys = crate::model::spec(console).map(|c| c.screenscraper);
         let (Some(dir), Some(sys)) = (games[0].dest.parent(), sys) else {
-            set(&|p| p.done += games.len());
+            report(p, |p| p.done += games.len());
             continue;
         };
         let _ = std::fs::create_dir_all(dir);
-        let missing_file = dir.join(".missing");
-        let mut missing: HashSet<String> = if again {
-            HashSet::new()
-        } else {
-            std::fs::read_to_string(&missing_file)
-                .unwrap_or_default()
-                .lines()
-                .map(str::to_string)
-                .collect()
-        };
+        let mut missing = crate::fetch::missing(dir, again);
         for w in games {
             let name = w.rom.file_name().map(|n| n.to_string_lossy().into_owned());
             let name = name.unwrap_or_default();
@@ -174,7 +144,7 @@ fn run(account: &Account, wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>)
                 }) {
                     Ok(Some(())) => {
                         got += 1;
-                        set(&|p| p.got += 1);
+                        report(p, |p| p.got += 1);
                     }
                     Ok(None) => {
                         missing.insert(name.clone());
@@ -186,32 +156,25 @@ fn run(account: &Account, wanted: Vec<Wanted>, again: bool, p: &Mutex<Progress>)
                     Err(Failed::Stop(e)) => {
                         eprintln!("ora: clips: stopping: {e}");
                         error = Some(e);
-                        save_missing(&missing_file, &missing);
+                        crate::fetch::save_missing(dir, &missing);
                         break 'all;
                     }
                 }
                 // ScreenScraper asks for a gentle pace.
                 std::thread::sleep(Duration::from_millis(1200));
             }
-            set(&|p| p.done += 1);
+            report(p, |p| p.done += 1);
         }
-        save_missing(&missing_file, &missing);
+        crate::fetch::save_missing(dir, &missing);
     }
     eprintln!("ora: clips: {got} found");
-    set(&|p| {
+    report(p, |p| {
         p.done = p.total;
         p.finished = true;
         if got == 0 {
-            p.failed = error.clone();
+            p.failed = error;
         }
     });
-}
-
-fn save_missing(file: &Path, missing: &HashSet<String>) {
-    let mut v: Vec<&String> = missing.iter().collect();
-    v.sort();
-    let text: String = v.iter().map(|s| format!("{s}\n")).collect();
-    let _ = std::fs::write(file, text);
 }
 
 /// The game's clip address, or None if ScreenScraper has no clip (or no such game).

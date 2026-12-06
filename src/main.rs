@@ -30,6 +30,7 @@ mod platform;
 mod retro;
 mod boxart;
 mod clips;
+mod fetch;
 mod bt;
 mod power;
 mod share;

@@ -517,6 +517,33 @@ impl SettingsState {
         }
     }
 
+    /// A task card (Box art, Videos): its value, how far it has got while running, and what
+    /// A does.
+    pub(super) fn set_task(
+        &mut self,
+        id: Id,
+        v: String,
+        progress: Option<f32>,
+        a: Option<&'static str>,
+    ) {
+        if let Some(Card {
+            kind:
+                Kind::Task {
+                    value,
+                    busy,
+                    progress: p,
+                    a: x,
+                },
+            ..
+        }) = self.find_mut(id)
+        {
+            *value = v;
+            *busy = false;
+            *p = progress;
+            *x = a;
+        }
+    }
+
     fn set_info(&mut self, id: Id, v: &str) {
         if let Some(Card {
             kind: Kind::Info { value, .. },

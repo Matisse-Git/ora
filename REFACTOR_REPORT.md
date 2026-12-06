@@ -1,0 +1,79 @@
+# Refactor report
+
+What each batch on `refactor/minimal` changed and what it measured. Baseline and batch
+definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLIST.md`.
+
+## Running totals
+
+| Metric | Baseline (build-30) | Now | Change |
+|---|---|---|---|
+| Card image (`ora-rp5.img.xz`) | 64.03 MB | 63.94 MB (Batch 0 run) | −0.09 MB (noise: same packages) |
+| System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
+| Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
+| Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
+| Rust, UI (`src/ui`) | 10,211 lines | 10,199 | −12 |
+| Rust, backend (`src/*.rs`) | 9,152 lines | 9,219 | +67 (the table spells out every field per console; 19 lines are its new test) |
+| Unit tests | 15 | 16 | +1 |
+| Inputs from power to game | 2 | 2 | — |
+| Boot to Home, idle RAM/CPU | not measured | logged from Batch 0 on; needs a boot on the RP5 | — |
+
+Card image and squashfs come from CI artifacts; line counts from `git show <rev>:src/...`.
+
+## Where the bytes are (Batch 0, `make graph-size`)
+
+188.9 MB installed before squashfs compression. The ten largest:
+
+| Package | MB | Biggest file |
+|---|---|---|
+| (files no package claims: ora's overlay, firmware, kernel modules' deps, locale) | 47.8 | — |
+| ffmpeg | 25.1 | `libavcodec` 14.6 MB, `libavfilter` 4.5 MB |
+| mesa3d | 20.3 | `libgallium` 19.8 MB (the freedreno driver and Mesa's shared code) |
+| linux (modules) | 13.1 | — |
+| libretro-genesis-plus-gx | 12.6 | the core itself (it bundles its CD/Sega CD code) |
+| eudev | 11.5 | `hwdb.d` text: PCI 4.3 MB, OUI 3.2 MB, USB 1.5 MB |
+| libopenssl | 6.8 | `libcrypto` 5.6 MB |
+| toolchain (libc, libstdc++) | 5.9 | `libstdc++` 2.4 MB |
+| util-linux | 5.7 | `libfdisk`, `libmount`, `libblkid` |
+| libretro-gambatte | 4.8 | — |
+
+New findings for later batches (not yet scheduled, recorded so they aren't lost):
+
+- **eudev's hwdb source files, 9 MB.** `udevadm hwdb --update` compiles them into `hwdb.bin`
+  at build time; the `.hwdb` text is only needed to rebuild it. Removing the text after the
+  build (keeping `hwdb.bin`) would be a post-build step. Needs checking that Buildroot
+  generates `hwdb.bin` (`BR2_PACKAGE_EUDEV_ENABLE_HWDB`) and that nothing runs
+  `--update` on the device. Fits Batch 12 (asks first).
+- **mesa's `libgallium`, 19.8 MB** is already freedreno only (the defconfig selects no
+  other Gallium driver), so there is nothing to drop there.
+- **ffmpeg, 25.1 MB** is already P-11 in Batch 12.
+
+## Batches
+
+### Batch 0 — Measure (`4ddf8b4`)
+
+- ora logs `home ready at <s> s, rss <kB>, cpu <s>` when the splash hands over, and the same
+  line as `running` every 10 minutes (`platform::log_stats`).
+- `ora-session` writes `logs/idle.txt` (uptime, `free`, load, process list) 60 s after boot.
+- `image.yml` runs `make graph-size`, writes sizes and the 25 largest packages to the run
+  summary and uploads `size-stats`.
+
+Checked: CI image build on the branch passed (run 47655958852, which also compiled ora for
+Arm). Hardware: in the checklist, not yet confirmed.
+
+### Batch 1 — Noise (`ed67f9b`)
+
+Stale comments fixed (Bluetooth init script name, settings doc comments, a doc comment on the
+wrong function), two stale `#[allow(dead_code)]` removed, README trimmed to a summary that
+links to the docs. No behaviour change; `cargo check` clean.
+
+### Batch 2 — One console table (`9d70fe6`)
+
+`model::CONSOLES` holds, once per console: id, names by region, shape and colours, file
+extensions, core file and title, thumbnail repos, ScreenScraper id. `files.rs`, `play.rs`,
+`boxart.rs` and `clips.rs` read it through `model::spec()`. Removed the dead `"gbc"` arms in
+the box art and clip lookups (no console has that id; Game Boy Color files are part of the
+`gb` console and already used both thumbnail repos).
+
+Checked: unit test `console_table_is_whole`; release build; 17 scripted screenshots identical
+to the baseline except the clock; a PS1 game launched with the test core named as
+PCSX ReARMed; an N64 game shows "There's no emulator for Nintendo 64 yet" as before.

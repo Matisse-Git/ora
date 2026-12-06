@@ -192,7 +192,6 @@ impl Model {
         parts.join(" · ")
     }
 
-    /// Where game `g` keeps a save file: `ext` is `srm`, `resume`, `state3` and so on.
     /// Where a game's box art goes: `<games>/../art/<console id>/<file name>.png`, beside
     /// the games folder (`/ora/art` on the handheld).
     pub fn cover_file(&self, g: usize) -> Option<PathBuf> {
@@ -236,6 +235,7 @@ impl Model {
         }
     }
 
+    /// Where game `g` keeps a save file: `ext` is `srm`, `resume`, `state3` and so on.
     pub fn save_file(&self, g: usize, ext: &str) -> Option<PathBuf> {
         let game = &self.games[g];
         let stem = game

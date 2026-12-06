@@ -7,6 +7,13 @@ LOGS=/boot/logs
 export HOME=/root
 export SDL_VIDEODRIVER=kmsdrm
 export SDL_AUDIODRIVER=alsa
+# Mesa keeps compiled shaders here (the root is read-only); on ORA they last between starts.
+if [ -d /ora/system ]; then
+	export XDG_CACHE_HOME=/ora/system/cache
+else
+	export XDG_CACHE_HOME=/tmp/cache
+fi
+mkdir -p "$XDG_CACHE_HOME"
 
 : > "$LOGS/ora.txt"
 # The kernel log and the input devices, once boot has settled.

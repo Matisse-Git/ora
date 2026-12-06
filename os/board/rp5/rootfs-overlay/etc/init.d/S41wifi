@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wi-Fi: wpa_supplicant on wlan0 with the networks ora saved (/ora/system/wpa_supplicant.conf),
+# Wi-Fi: wpa_supplicant on the Wi-Fi interface (wlan0) with the networks ora saved (/ora/system/wpa_supplicant.conf),
 # udhcpc for an address once a network is joined, and ntpd for the time. ora drives
 # wpa_supplicant through its control socket and switches the radio with rfkill.
 # What happens is written to /boot/logs/wifi.txt.
@@ -13,27 +13,36 @@ stop) killall ntpd udhcpc wpa_supplicant 2>/dev/null; exit 0 ;;
 *) exit 0 ;;
 esac
 
-# The card's firmware takes a few seconds to bring wlan0 up; ora doesn't wait for it.
+# The card's firmware takes a few seconds to bring the interface up; ora doesn't wait for it.
 (
 	echo "Wi-Fi, $(date)"
 	modprobe ath11k_pci 2>&1
+	# The interface with a wireless folder: wlan0, unless something renamed it.
+	wifi_if() {
+		for n in /sys/class/net/*; do
+			[ -e "$n/wireless" ] || [ -e "$n/phy80211" ] || continue
+			basename "$n"
+			return
+		done
+	}
 	i=0
-	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 30 ]; do
+	while [ -z "$(wifi_if)" ] && [ $i -lt 30 ]; do
 		sleep 1
 		i=$((i + 1))
 	done
-	if [ ! -e /sys/class/net/wlan0 ]; then
-		echo "No wlan0 after 30 s."
+	IF=$(wifi_if)
+	if [ -z "$IF" ]; then
+		echo "No Wi-Fi interface after 30 s."
 		ls /sys/class/net
 		dmesg | grep -iE 'ath11k|mhi|qca|wlan|pci' | tail -n 40
 		exit 0
 	fi
-	echo "wlan0 is there after $i s."
+	echo "$IF is there after $i s."
 	# cfg80211 starts before the root file system is there, so it couldn't read the
 	# regulatory database then; without it no country can be set (ora sets one from the
 	# time zone).
 	iw reg reload 2>&1
-	ip link set wlan0 up
+	ip link set "$IF" up
 
 	[ -d /ora/system ] || mkdir -p /ora/system || CONF=/tmp/wpa_supplicant.conf
 	if [ ! -s "$CONF" ]; then
@@ -48,11 +57,11 @@ esac
 		echo "Off in Settings."
 	fi
 
-	wpa_supplicant -B -i wlan0 -D nl80211 -c "$CONF" 2>&1 && echo "wpa_supplicant started."
+	wpa_supplicant -B -i "$IF" -D nl80211 -c "$CONF" 2>&1 && echo "wpa_supplicant started."
 	sleep 2
 	ls -l /var/run/wpa_supplicant 2>&1
 	# Keeps asking for an address in the background, every 10 s until there is one.
-	udhcpc -i wlan0 -b -A 10 -x hostname:ora >/dev/null 2>&1
+	udhcpc -i "$IF" -b -A 10 -x hostname:ora >/dev/null 2>&1
 	ntpd -p pool.ntp.org 2>&1
 	# What the card did and what it sees, for a look on a PC.
 	sleep 15
@@ -65,12 +74,12 @@ esac
 	echo "--- iw dev"
 	iw dev 2>&1
 	echo "--- wpa_cli status"
-	wpa_cli -i wlan0 status 2>&1
+	wpa_cli -i "$IF" status 2>&1
 	echo "--- wpa_cli scan"
-	wpa_cli -i wlan0 scan 2>&1
+	wpa_cli -i "$IF" scan 2>&1
 	sleep 10
 	echo "--- wpa_cli scan_results"
-	wpa_cli -i wlan0 scan_results 2>&1
+	wpa_cli -i "$IF" scan_results 2>&1
 	echo "--- kernel"
 	dmesg | grep -iE 'ath11k|cfg80211|regulatory|wlan|mhi|qrtr' | tail -n 60
 	sync

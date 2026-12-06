@@ -1,0 +1,3 @@
+# Masks udev's rule of the same name, which renames network interfaces (wlan0 became
+# wlp1s0). ora and S41wifi find the Wi-Fi interface either way, but wlan0 is what the
+# logs and the docs say.

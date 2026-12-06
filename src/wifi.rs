@@ -1,4 +1,4 @@
-//! Wi-Fi, through wpa_supplicant's control socket (`/var/run/wpa_supplicant/wlan0`), on a
+//! Wi-Fi, through wpa_supplicant's control socket (`/var/run/wpa_supplicant/<interface>`), on a
 //! thread of its own so the interface never waits on it. The interface reads a copy of the
 //! state and sends commands. The radio is switched with rfkill, which wpa_supplicant
 //! follows. On Windows a pretend backend lists a few networks; any password of eight or
@@ -179,7 +179,22 @@ mod linux {
     use std::os::unix::net::UnixDatagram;
     use std::path::PathBuf;
 
-    const CTRL: &str = "/var/run/wpa_supplicant/wlan0";
+    /// The Wi-Fi interface: the network interface with a `wireless` folder (wlan0 unless
+    /// udev renamed it, as it did to wlp1s0).
+    pub fn iface() -> Option<String> {
+        let mut names: Vec<String> = std::fs::read_dir("/sys/class/net")
+            .ok()?
+            .flatten()
+            .filter(|e| e.path().join("wireless").exists() || e.path().join("phy80211").exists())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names.into_iter().next()
+    }
+
+    fn ctrl_path(iface: &str) -> String {
+        format!("/var/run/wpa_supplicant/{iface}")
+    }
     const CONF: &str = "/ora/system/wpa_supplicant.conf";
 
     /// A process called `name` is running.
@@ -208,7 +223,7 @@ mod linux {
     }
 
     /// Brings Wi-Fi up when the boot script (S41wifi) didn't: loads the driver, waits for
-    /// wlan0, then starts wpa_supplicant and udhcpc. Each step is logged once.
+    /// the interface, then starts wpa_supplicant and udhcpc. Each step is logged once.
     pub struct Bring {
         since: Instant,
         modprobed: bool,
@@ -235,19 +250,20 @@ mod linux {
 
         /// Returns true when the hardware hasn't turned up after 40 s.
         pub fn step(&mut self) -> bool {
-            if !std::path::Path::new("/sys/class/net/wlan0").exists() {
+            let Some(dev) = iface() else {
                 if !self.modprobed && self.since.elapsed() > Duration::from_secs(8) {
                     self.modprobed = true;
-                    self.say("no wlan0 yet, loading ath11k_pci");
+                    self.say("no Wi-Fi interface yet, loading ath11k_pci");
                     sh("modprobe", &["ath11k_pci"]);
                 }
                 if self.since.elapsed() > Duration::from_secs(40) {
-                    self.say("no wlan0 after 40 s: no Wi-Fi hardware, or its firmware didn't load");
+                    self.say("no Wi-Fi interface after 40 s: no Wi-Fi hardware, or its firmware didn't load");
                     return true;
                 }
                 return false;
-            }
-            if std::path::Path::new(CTRL).exists() {
+            };
+            let dev = dev.as_str();
+            if std::path::Path::new(&ctrl_path(dev)).exists() {
                 self.say("wpa_supplicant's socket is there, connecting");
                 return false;
             }
@@ -274,7 +290,7 @@ update_config=1
 {old}"),
                 );
             }
-            sh("ip", &["link", "set", "wlan0", "up"]);
+            sh("ip", &["link", "set", dev, "up"]);
             if running("wpa_supplicant") {
                 // Just started by the boot script: give it time to make its socket.
                 if self.since.elapsed() < Duration::from_secs(30) {
@@ -285,13 +301,13 @@ update_config=1
                 sh("killall", &["wpa_supplicant"]);
                 std::thread::sleep(Duration::from_millis(500));
             } else {
-                self.say("wlan0 is there, starting wpa_supplicant");
+                self.say(&format!("{dev} is there, starting wpa_supplicant"));
             }
-            if !sh("wpa_supplicant", &["-B", "-i", "wlan0", "-D", "nl80211", "-c", conf]) {
+            if !sh("wpa_supplicant", &["-B", "-i", dev, "-D", "nl80211", "-c", conf]) {
                 self.say("wpa_supplicant didn't start");
             }
             if !running("udhcpc") {
-                sh("udhcpc", &["-i", "wlan0", "-b", "-A", "10", "-x", "hostname:ora"]);
+                sh("udhcpc", &["-i", dev, "-b", "-A", "10", "-x", "hostname:ora"]);
             }
             false
         }
@@ -306,10 +322,11 @@ update_config=1
 
     impl Ctrl {
         fn open() -> Option<Ctrl> {
+            let path = ctrl_path(&iface()?);
             let local = PathBuf::from(format!("/tmp/ora-wpa-{}", std::process::id()));
             let _ = std::fs::remove_file(&local);
             let sock = UnixDatagram::bind(&local).ok()?;
-            if sock.connect(CTRL).is_err() {
+            if sock.connect(&path).is_err() {
                 let _ = std::fs::remove_file(&local);
                 return None;
             }

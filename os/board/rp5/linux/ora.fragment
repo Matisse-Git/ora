@@ -46,13 +46,13 @@ CONFIG_THERMAL_WRITABLE_TRIPS=y
 # Batch 9 (DEAD_CODE.md C-06, C-07). No swap partition and no resume= on the command line,
 # so no hibernation; swap and zram stay for a future core. Nothing runs auditd, loads BPF
 # programs or profiles. Debugfs, /proc/config.gz and SysRq stay while the RP5 is brought up.
+# (SLUB debugging can only be turned off with EXPERT; it is off at run time anyway.)
 # Btrfs, F2FS and ISO9660 stay: ora mounts a USB drive by letting the kernel detect its
 # format first, so a drive in any of them works today.
 # CONFIG_HIBERNATION is not set
 # CONFIG_AUDIT is not set
 # CONFIG_BPF_SYSCALL is not set
 # CONFIG_PROFILING is not set
-# CONFIG_SLUB_DEBUG is not set
 
 # Batch 10 (DEAD_CODE.md K-01…K-07): other handhelds' drivers, none in the RP5 devicetrees.
 # The patches for the AW88166 amp, the Mangmi joypad and charge pump, the AW200XX LED supply

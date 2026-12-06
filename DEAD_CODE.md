@@ -31,7 +31,7 @@ pm8150/pm8150l regulators, simple-battery, gpio-sbu-mux, usb-c-connector.
 | K-06 | `0064_Mangmi-Air-Y-Pro-panel` | `DRM_PANEL_MANGMI_AIR_Y_PRO=y` | Mangmi Air | uncertain (likely dead) | | ~15 KB |
 | K-07 | `0065-input-touchscreen-add-hynitron-cst66xx` | `TOUCHSCREEN_HYNITRON_CST66XX=y` | other device | uncertain (likely dead) | | ~20 KB |
 | K-08 | `0066-regulator-add-qcom-pm8150l-lcdb`, `0067-…-pm8150l-add-lcdb-node` | `REGULATOR_QCOM_LCDB=y` | not referenced by RP5 dts | uncertain | 0067 edits `pm8150l.dtsi`, which the RP5 includes; dropping it changes the RP5's dtb | ~10 KB |
-| K-09 | `0104-drm-panel-Add-Retroid-Pocket-6-panel` | RP6 panel | RP6 | uncertain (likely dead) | | ~15 KB |
+| K-09 | `0104-drm-panel-Add-Retroid-Pocket-6-panel` | adds `DRM_PANEL_VISIONOX_VTDR6130_COG` | **RP5** (its Visionox panel), despite the name | **keep** (found in Batch 10) | — | — |
 | K-10 | `0062_wsa881x-shared-powerdown-gpio` | WSA881x | RP5 speakers likely | **keep** until proven otherwise | speakers | — |
 | K-11 | `0010-leds-htr3212`, `0015-…edt-ft5x06…`, `0008-retroid-gamepad`, `0009-qcom-spmi-haptics`, panels `0058`/`0105` | used by RP5 dts | RP5 | keep | — | — |
 

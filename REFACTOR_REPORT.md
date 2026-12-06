@@ -7,9 +7,9 @@ definitions are in `REFACTOR_PLAN.md`; hardware checks in `HARDWARE_TEST_CHECKLI
 
 | Metric | Baseline (build-30) | Now | Change |
 |---|---|---|---|
-| Card image (`ora-rp5.img.xz`) | 64.03 MB | 63.94 MB (Batch 0 run) | −0.09 MB (noise: same packages) |
+| Card image (`ora-rp5.img.xz`) | 64.03 MB | 62.52 MB (Batches 0–10, run 47668323478) | −1.51 MB |
 | System partition (squashfs) | 55.47 MB | not yet re-measured from the branch | — |
-| Kernel `Image` | 28.27 MB | unchanged (no kernel batch yet) | — |
+| Kernel modules (installed) | 13.12 MB | 11.57 MB (Batches 8–10) | −1.55 MB |
 | Installed root filesystem | unknown | 188.9 MB (Batch 0 `graph-size`) | first measurement |
 | Rust, UI (`src/ui`) | 10,211 lines | 10,426 | +215 (U1 Forget dialogs, U5 Continue feature, U2's three new sheets, U3's Detail Saves, U4's tile) |
 | Rust, backend (`src/*.rs`) | 9,152 lines | 9,237 | +85 (Batch 2's explicit console table and tests; Batch 4's shared fetch module and its tests) |
@@ -321,7 +321,8 @@ Hardware: the whole checklist section, since it's the kernel.
 ### Batch 9 — Kernel: likely dead
 
 Off: hibernation (no swap partition, no `resume=` in either boot entry), audit, BPF syscalls,
-profiling, SLUB debugging.
+profiling. SLUB debugging stayed on: this kernel only lets it change with `EXPERT`, so the
+fragment line did nothing and was taken out (its checks are off at run time anyway).
 
 Kept, and why:
 
@@ -348,13 +349,18 @@ None of these drivers' compatibles is in the RP5 devicetrees (`os/board/rp5/dts`
 | K-07 | 0065 Hynitron CST66xx touchscreen | patch removed |
 | K-02 | 0057 Chipone ICNA35XX panel | **patch kept**, driver off: 0058 (the RP5's CH13726A panel) edits the same Kconfig and Makefile lines and might no longer apply |
 | K-06 | 0064 Mangmi Air Y Pro panel | **patch kept**, driver off, same reason |
-| K-09 | 0104 Retroid Pocket 6 panel | **kept**: it edits the RP5's own Visionox panel driver, which 0105 and 0506 patch after it |
+| K-09 | 0104 "Retroid Pocket 6 panel" | **kept, and not dead**: it adds `DRM_PANEL_VISIONOX_VTDR6130_COG`, the driver the RP5's Visionox panel runs on (`=y` in the config); 0105 and 0506 patch it after |
 | K-08 | 0066/0067 PM8150L LCDB | **kept**: 0067 edits `pm8150l.dtsi`, which the RP5 includes; proving the dtb unchanged takes a second build to compare |
 
 The five removed patches touch no file any later patch touches, so the rest still apply in
 the same order.
 
-Checked: CI image build on the branch with Batches 9 and 10 (below).
+Checked: CI image builds on the branch. Batch 8 (run 47664924490) and Batches 9–10 (run
+47668323478) both passed, and their `kernel-config` artifacts show every option above off,
+except `SLUB_DEBUG`. The panel, speaker (WSA881x), suspend, zram, debugfs and the
+Btrfs/F2FS/ISO9660 options are unchanged. Card image: 63.93 MB (main, Batches 0–7) →
+62.94 MB (Batch 8) → 62.52 MB (Batches 9–10). Kernel modules: 13.12 → 11.57 MB.
+Merged to main as `7b33444`.
 
 ### Batch 12 — Package trims: findings so far (nothing changed yet)
 

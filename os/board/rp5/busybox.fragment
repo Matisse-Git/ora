@@ -1,3 +1,8 @@
 # ora's changes to Buildroot's BusyBox configuration.
-# ntpd sets the clock once Wi-Fi is up (S41wifi).
+# ntpd: ora sets the clock with it, once, each time it goes online.
 CONFIG_NTPD=y
+# Nothing reads syslog (ora and the init scripts write to the logs folder) and nothing
+# is scheduled, so no syslogd, klogd or crond, nor their S01syslogd, S02klogd, S50crond.
+# CONFIG_SYSLOGD is not set
+# CONFIG_KLOGD is not set
+# CONFIG_CROND is not set

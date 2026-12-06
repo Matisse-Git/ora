@@ -255,3 +255,32 @@ Checked: release build, 19 tests; screenshots of the Quick menu on Resume, Brigh
 Settings and Performance; A on Performance shows Max and `ora.conf` has `performance = 2`;
 Down from Brightness reaches Screen, then Settings; Load's picture asked at its new height;
 every other baseline screenshot unchanged.
+
+### Batch 13 — Dev scaffolding gate (R-12): dropped
+
+No code change. The made-up library is not PC-only: `Model::empty()` (a card with no games)
+is built from it, and the device shows it when there is no games folder. Gating it, the
+scripted screenshots and the F3/F4 keys behind a `dev` feature would make the device build
+and the PC harness run different code, so the screenshots would stop vouching for the device,
+to save about 40 KB of a 64 MB image. `DEAD_CODE.md` R-12 stays "keep".
+
+### Batch 6 — Boot services
+
+Batch 0's file list showed what Buildroot actually installs. Gone:
+
+- **P-01** BusyBox `syslogd` and `klogd` (`S01syslogd`, `S02klogd`): nothing reads syslog;
+  ora and the init scripts write to the logs folder. Off in `busybox.fragment`, which also
+  drops the applets.
+- **P-17 (new)** BusyBox `crond` (`S50crond`): no crontab exists. Off in `busybox.fragment`.
+- **P-02** ifupdown's `S40network`: it only brought up `lo`; `S41wifi` now does that
+  (`ip link set lo up`) first thing. `BR2_PACKAGE_IFUPDOWN_SCRIPTS` off.
+- **P-03** the `ntpd -p pool.ntp.org` daemon from `S41wifi`: ora already runs `ntpd -n -q`
+  each time it goes online and saves the offset. The daemon also corrected drift over
+  long sessions; ora's sync on every reconnect covers that for a handheld.
+- **P-16** `S12input`'s second `udevadm settle` (up to 5 s): `S10udev` has settled already
+  and ora opens a gamepad that appears later (`ControllerDeviceAdded`).
+
+Kept: `S01seedrng`, `S02sysctl`, `S11modules`, `S30dbus-daemon` (BlueZ and bluealsa need it).
+
+Checked: nothing here builds on a PC; the next CI image build is the check, and its file list
+must show no `S01syslogd`, `S02klogd`, `S50crond` or `S40network`. Hardware: in the checklist.

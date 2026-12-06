@@ -1,14 +1,15 @@
 #!/bin/sh
 # Wi-Fi: wpa_supplicant on the Wi-Fi interface (wlan0) with the networks ora saved (/ora/system/wpa_supplicant.conf),
-# udhcpc for an address once a network is joined, and ntpd for the time. ora drives
-# wpa_supplicant through its control socket and switches the radio with rfkill.
+# udhcpc for an address once a network is joined. ora drives wpa_supplicant through its
+# control socket, switches the radio with rfkill and sets the clock itself once online.
+# It also brings up the loopback interface (there is no ifupdown).
 # What happens is written to /boot/logs/wifi.txt.
 
 CONF=/ora/system/wpa_supplicant.conf
 LOG=/boot/logs/wifi.txt
 
 case "$1" in
-start) ;;
+start) ip link set lo up ;;
 stop) killall ntpd udhcpc wpa_supplicant 2>/dev/null; exit 0 ;;
 *) exit 0 ;;
 esac
@@ -62,7 +63,6 @@ esac
 	ls -l /var/run/wpa_supplicant 2>&1
 	# Keeps asking for an address in the background, every 10 s until there is one.
 	udhcpc -i "$IF" -b -A 10 -x hostname:ora >/dev/null 2>&1
-	ntpd -p pool.ntp.org 2>&1
 	# What the card did and what it sees, for a look on a PC.
 	sleep 15
 	echo "--- rfkill"

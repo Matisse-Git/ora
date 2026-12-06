@@ -1,8 +1,7 @@
 #!/bin/sh
-# Loads the built-in gamepad's driver, in case udev doesn't, and waits for udev to finish
-# setting up the input devices before ora starts.
+# Loads the built-in gamepad's driver, in case udev doesn't. S10udev has already waited
+# for udev; if the pad shows up after ora starts, ora picks it up then (SDL hot-plug).
 
 [ "$1" = start ] || exit 0
 modprobe retroid 2>/dev/null
-udevadm settle --timeout=5 2>/dev/null
 exit 0

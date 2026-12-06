@@ -105,6 +105,7 @@ The defconfig has 53 `BR2_PACKAGE_` lines. The system squashfs is **55.5 MB** (*
 | P-13 | `bluealsa` running with no headphones | starts at boot unconditionally | keep (F-117 needs it when headphones connect); could start on demand | BT audio | ~2 MB RAM |
 | P-14 | `bt.rs` polling `bluetoothctl` every few seconds even with no devices | needed to notice headphones (`State::audio`) | keep; consider polling only when something is paired | headphones not noticed | process spawns at idle |
 | P-15 | `iw` | `S41wifi` uses `iw reg reload` functionally | keep | — | — |
+| P-17 | BusyBox `crond` (`S50crond`), found in Batch 0's file list | no crontab anywhere in the overlay or the code; nothing schedules anything | dead | none | 1 process; **removed in Batch 6** |
 | P-16 | `S12input` `udevadm settle --timeout=5` | `S10udev` already triggers and settles; `S12input` adds `modprobe retroid` then settles again | uncertain: the second settle covers the module just loaded | pad not found by SDL at start (SDL hot-plugs anyway) | 0–5 s boot |
 
 ## 5. Rust: duplicates, stale bits, noise

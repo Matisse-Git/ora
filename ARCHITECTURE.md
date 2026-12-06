@@ -89,19 +89,25 @@ Buildroot's own scripts are marked (BR); the rest are in `os/board/rp5/rootfs-ov
 
 | Script | Blocks boot? | What it does |
 |---|---|---|
-| `S01syslogd`, `S02klogd` (BR, BusyBox) | no | syslog to RAM. Nothing in ora reads it. Unverified that both are installed. |
-| `S02sysctl` (BR) | briefly | applies `/etc/sysctl.conf` if present (none is shipped). Unverified that it is installed. |
+| `S01seedrng` (BR) | briefly | seeds the kernel's random pool from the last boot |
+| `S02sysctl` (BR, BusyBox) | briefly | applies `/etc/sysctl.conf` if present (none is shipped) |
+| `S11modules` (BR) | briefly | loads anything listed in `/etc/modules` |
 | `S10udev` (BR, eudev) | yes | starts udevd, triggers and settles |
-| `S12input` | up to 5 s | `modprobe retroid`, `udevadm settle --timeout=5` |
+| `S12input` | no | `modprobe retroid` (a pad that appears later is picked up by ora) |
 | `S20storage` | yes (first boot: seconds) | mounts `ORA-BOOT` at `/boot`; first boot makes partition 4 with `sgdisk`/`partx` and formats exFAT; mounts `/ora`; makes the folder tree; bind-mounts `/ora/logs` over `/boot/logs` |
 | `S21clock` | no | restores the clock from `/ora/system/clock` if the RTC is behind it; saves it on stop |
 | `S30dsp` | no | writes `start` to every offline remoteproc (ADSP/CDSP/SLPI firmware is only on the rootfs) |
 | `S39bluetooth` | no | untars `/ora/system/bluetooth.tar` into `/tmp/bluetooth`, `modprobe hidp`; tars it back on stop |
+| `S30dbus-daemon` (BR) | briefly | the system bus BlueZ and bluealsa use |
 | `S40bluetoothd` (BR, BlueZ) | no | starts `bluetoothd` |
 | `S40sound` | no (backgrounded) | waits up to 20 s for card 0, sets ~40 `amixer` controls (speakers + headphones), dumps everything to `logs/sound.txt` |
-| `S41wifi` | no (backgrounded) | `modprobe ath11k_pci`, waits up to 30 s for a wireless interface, `iw reg reload`, rfkill if Wi-Fi is off in `ora.conf`, starts `wpa_supplicant -B`, `udhcpc -b`, `ntpd -p pool.ntp.org` (a long-running daemon), then 25 s of diagnostics into `logs/wifi.txt` |
+| `S41wifi` | no (backgrounded) | brings up `lo`; `modprobe ath11k_pci`, waits up to 30 s for a wireless interface, `iw reg reload`, rfkill if Wi-Fi is off in `ora.conf`, starts `wpa_supplicant -B`, `udhcpc -b`, then 25 s of diagnostics into `logs/wifi.txt` |
 | `S42bluealsa` | no | `bluealsa -p a2dp-source` |
 | `S50getty` | — | deleted in `post-build.sh` |
+
+Not installed since Batch 6: BusyBox `syslogd`/`klogd`/`crond` (`busybox.fragment`) and
+ifupdown's `S40network` (`ora_rp5_defconfig`). Before, they were in the image (Batch 0's file
+list) with nothing reading syslog, no crontab, and only `lo` to bring up.
 
 Also from the overlay: `etc/asound.conf` (default PCM = `plug` → `hw:0,0`),
 `etc/bluetooth/main.conf` (name "ora", Just Works pairing, auto-reconnect), three udev rules
@@ -374,7 +380,7 @@ game played before. Times are from the code; boot-stage times are unmeasured.
 |---|---|---|---|
 | 1 | **Power (hold)** | SoC boots, OpenABL reads `loader.conf` (`timeout 0`), loads `Image` + the dtb chosen in its menu | OpenABL, `boot/loader/` |
 | 2 | | Kernel starts quietly on tty3, GPU firmware from the kernel image, mounts the squashfs root by PARTUUID | `1-ora.conf`, `ora.fragment` |
-| 3 | | BusyBox init: `mount -a`, then `rcS` runs each `S??` in turn: udev trigger+settle, `S12input` settle (≤5 s), `S20storage` mounts `/boot` and `/ora`, `S21clock`, `S30dsp` starts the DSPs, Bluetooth restore + bluetoothd, `S40sound` and `S41wifi` fork into the background, bluealsa | `etc/init.d/` |
+| 3 | | BusyBox init: `mount -a`, then `rcS` runs each `S??` in turn: udev trigger+settle, `S12input` loads the pad driver, `S20storage` mounts `/boot` and `/ora`, `S21clock`, `S30dsp` starts the DSPs, Bluetooth restore + bluetoothd, `S40sound` and `S41wifi` fork into the background, bluealsa | `etc/init.d/` |
 | 4 | | init respawns `ora-session` on tty1; it starts the log and `sync` loops, then runs `ora --device` as a child | `usr/bin/ora-session` |
 | 5 | | ora: reads `ora.conf`, scans `/ora/games` (whole tree, every boot), applies time zone, brightness, performance, fan; starts Wi-Fi, Bluetooth and USB threads; opens KMS/DRM, GLES, the gamepad | `main.rs`, `App::new` |
 | 6 | | Splash: ring, wordmark, bloom; exits no sooner than 1.4 s and as soon as the first backdrop is painted (≤4 s). **Buttons are ignored, not queued** | `ui/splash.rs` |
@@ -387,15 +393,17 @@ splash and every boot stage need nothing. The first boot on a new card adds part
 creation and formatting in `S20storage`. Another game: 2 + its distance in the Continue row,
 or via the console row → Library → Detail (≥5 inputs).
 
-What stands between power and Home, by code: up to 5 s of `udevadm settle` in `S12input`
-on top of `S10udev`'s settle, a full games scan on every start, and a 1.4 s minimum splash.
+What stands between power and Home, by code: `S10udev`'s settle, a full games scan on every
+start, and a 1.4 s minimum splash. (Until Batch 6, `S12input` added up to 5 s of a second
+`udevadm settle`.)
 Everything else is backgrounded.
 
 ## 9. Noticed in passing (input to Phase 1, nothing changed)
 
 These are recorded for `UI_AUDIT.md` / `DEAD_CODE.md`; none is acted on here. Fixed later on
 `refactor/minimal`: the Quick-menu sliders and tab focus (U1), Load state, the two battery
-savers and the screen mode (U3); see `REFACTOR_REPORT.md`.
+savers and the screen mode (U3), the `ntpd` daemon and the second settle (Batch 6); see
+`REFACTOR_REPORT.md`.
 
 - **Quick menu › Brightness** changes the stored value but never calls `brightness_apply`,
   so the screen doesn't change until the next wake or undim; Quick-menu Volume and

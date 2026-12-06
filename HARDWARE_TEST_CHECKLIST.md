@@ -82,3 +82,12 @@ Features built but, per the old README, never confirmed on the RP5.
       fan follows its setting and a demanding game (PS1 or N64 later) runs smoothly
 - [ ] The choice shows the same in Settings › Power › Performance and survives a reboot
 - [ ] The Quick menu fits the screen: the grid ends level with the game picture
+
+## Batch 6 — boot services
+
+- [ ] The built-in pad works on the splash and on Home right after boot (no second settle)
+- [ ] After joining Wi-Fi the clock is right; `logs/ora.txt` says "the clock is set from the
+      internet"
+- [ ] `logs/ora.txt`, `wifi.txt`, `sound.txt`, `dmesg.txt` are still written
+- [ ] Add games over Wi-Fi still opens from a PC browser (networking without ifupdown)
+- [ ] `logs/idle.txt`: no `syslogd`, `klogd`, `crond` or `ntpd` in the process list
